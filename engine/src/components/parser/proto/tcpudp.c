@@ -1,10 +1,5 @@
 #include "decode.h"
 
-static void set_payload(const rd_mt *rd, pkt_info_mt *info) {
-    info->payload_off = (uint16_t)rd->off;
-    info->payload_len = (uint16_t)rd_remaining(rd);
-}
-
 parse_rc_mt proto_tcp(rd_mt *rd, pkt_info_mt *info) {
     uint16_t sport, dport;
     uint8_t b12, flags;

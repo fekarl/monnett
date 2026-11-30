@@ -13,6 +13,16 @@ static const char *const rc_names[] = {
     [PRS_OTHER] = "other",
 };
 
+static const char *const app_names[] = {
+    [APP_NONE] = "",       [APP_DNS] = "dns", [APP_DHCP] = "dhcp",
+    [APP_DHCP6] = "dhcp6", [APP_TLS] = "tls", [APP_ND] = "nd",
+};
+
+static const proto_mt app_proto[] = {
+    [APP_DNS] = PROTO_DNS, [APP_DHCP] = PROTO_DHCP, [APP_DHCP6] = PROTO_DHCP6,
+    [APP_TLS] = PROTO_TLS, [APP_ND] = PROTO_ND,
+};
+
 void parser_init(parser_mt *prs, int linktype, int dump) {
     memset(prs, 0, sizeof *prs);
     prs->linktype = linktype;
@@ -42,7 +52,7 @@ static parse_rc_mt parse_l4(rd_mt *rd, pkt_info_mt *info) {
         return proto_udp(rd, info);
     case IPP_ICMP:
     case IPP_ICMP6:
-        return PRS_OK;
+        return proto_icmp(rd, info);
     default:
         return PRS_OTHER;
     }
@@ -67,6 +77,11 @@ parse_rc_mt parse_packet(parser_mt *prs, const pkt_slot_mt *slot) {
         rc = parse_l3(&rd, info, &prs->ev);
     if (rc == PRS_OK)
         rc = parse_l4(&rd, info);
+    if (rc == PRS_OK) {
+        info->app = (uint8_t)app_for(&rd, info);
+        if (info->app != APP_NONE)
+            info->layers |= L_APP;
+    }
 
     if (prs->ev.type != EV_NONE) {
         prs->ev.ts_ns = slot->ts_ns;
@@ -100,6 +115,12 @@ void parser_account(parser_mt *prs, parse_rc_mt rc) {
         atomic_fetch_add(&c->per_proto[PROTO_TCP], 1);
     if (prs->info.layers & L_UDP)
         atomic_fetch_add(&c->per_proto[PROTO_UDP], 1);
+    if (prs->info.layers & L_ICMP)
+        atomic_fetch_add(&c->per_proto[PROTO_ICMP], 1);
+    if (prs->info.layers & L_ICMP6)
+        atomic_fetch_add(&c->per_proto[PROTO_ICMP6], 1);
+    if (prs->info.layers & L_APP)
+        atomic_fetch_add(&c->per_proto[app_proto[prs->info.app]], 1);
 }
 
 static void print_mac(const uint8_t *m) {
@@ -129,7 +150,14 @@ static void print_l4(const pkt_info_mt *info) {
     } else if (info->layers & L_UDP) {
         printf(" | udp %u > %u data %u", (unsigned)info->src_port,
                (unsigned)info->dst_port, (unsigned)info->payload_len);
+    } else if (info->layers & (L_ICMP | L_ICMP6)) {
+        printf(" | %s type %u code %u data %u",
+               info->layers & L_ICMP6 ? "icmp6" : "icmp",
+               (unsigned)info->icmp_type, (unsigned)info->icmp_code,
+               (unsigned)info->payload_len);
     }
+    if (info->layers & L_APP)
+        printf(" | %s", app_names[info->app]);
 }
 
 static void on_packet(parser_mt *prs, parse_rc_mt rc) {

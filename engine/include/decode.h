@@ -35,6 +35,18 @@
 
 #define TCP_HDR_MIN 20
 #define UDP_HDR_LEN 8
+#define ICMP_HDR_LEN 4
+
+#define PORT_DNS 53
+#define PORT_DHCP_S 67
+#define PORT_DHCP_C 68
+#define PORT_DHCP6_C 546
+#define PORT_DHCP6_S 547
+
+#define TLS_REC_HDR 5
+#define TLS_HANDSHAKE 0x16
+#define TLS_MAJOR 3
+#define TLS_CLIENT_HELLO 1
 
 #define VLAN_MAX_TAGS 2
 #define VLAN_ID_MASK 0x0FFFu
@@ -52,5 +64,12 @@ parse_rc_mt proto_ipv4(rd_mt *rd, pkt_info_mt *info);
 parse_rc_mt proto_ipv6(rd_mt *rd, pkt_info_mt *info);
 parse_rc_mt proto_tcp(rd_mt *rd, pkt_info_mt *info);
 parse_rc_mt proto_udp(rd_mt *rd, pkt_info_mt *info);
+parse_rc_mt proto_icmp(rd_mt *rd, pkt_info_mt *info);
+app_mt app_for(const rd_mt *rd, const pkt_info_mt *info);
+
+static inline void set_payload(const rd_mt *rd, pkt_info_mt *info) {
+    info->payload_off = (uint16_t)rd->off;
+    info->payload_len = (uint16_t)rd_remaining(rd);
+}
 
 #endif
