@@ -32,6 +32,22 @@ static parse_rc_mt parse_l3(rd_mt *rd, pkt_info_mt *info, event_mt *ev) {
     }
 }
 
+static parse_rc_mt parse_l4(rd_mt *rd, pkt_info_mt *info) {
+    if (!(info->layers & (L_IP4 | L_IP6)) || info->is_frag == FRAG_LATER)
+        return PRS_OK;
+    switch (info->ip_proto) {
+    case IPP_TCP:
+        return proto_tcp(rd, info);
+    case IPP_UDP:
+        return proto_udp(rd, info);
+    case IPP_ICMP:
+    case IPP_ICMP6:
+        return PRS_OK;
+    default:
+        return PRS_OTHER;
+    }
+}
+
 parse_rc_mt parse_packet(parser_mt *prs, const pkt_slot_mt *slot) {
     pkt_info_mt *info = &prs->info;
     parse_rc_mt rc;
@@ -49,6 +65,8 @@ parse_rc_mt parse_packet(parser_mt *prs, const pkt_slot_mt *slot) {
                                     : proto_eth(&rd, info);
     if (rc == PRS_OK)
         rc = parse_l3(&rd, info, &prs->ev);
+    if (rc == PRS_OK)
+        rc = parse_l4(&rd, info);
 
     if (prs->ev.type != EV_NONE) {
         prs->ev.ts_ns = slot->ts_ns;
@@ -78,6 +96,10 @@ void parser_account(parser_mt *prs, parse_rc_mt rc) {
         atomic_fetch_add(&c->per_proto[PROTO_IP4], 1);
     if (prs->info.layers & L_IP6)
         atomic_fetch_add(&c->per_proto[PROTO_IP6], 1);
+    if (prs->info.layers & L_TCP)
+        atomic_fetch_add(&c->per_proto[PROTO_TCP], 1);
+    if (prs->info.layers & L_UDP)
+        atomic_fetch_add(&c->per_proto[PROTO_UDP], 1);
 }
 
 static void print_mac(const uint8_t *m) {
@@ -92,6 +114,22 @@ static void print_ip6(const uint8_t *a) {
     char buf[INET6_ADDRSTRLEN];
 
     printf("%s", inet_ntop(AF_INET6, a, buf, sizeof buf) ? buf : "?");
+}
+
+static void print_l4(const pkt_info_mt *info) {
+    static const char names[] = "FSRPAUEC";
+
+    if (info->layers & L_TCP) {
+        printf(" | tcp %u > %u [", (unsigned)info->src_port,
+               (unsigned)info->dst_port);
+        for (int i = 0; i < 8; i++)
+            if (info->tcp_flags & (1u << i))
+                putchar(names[i]);
+        printf("] data %u", (unsigned)info->payload_len);
+    } else if (info->layers & L_UDP) {
+        printf(" | udp %u > %u data %u", (unsigned)info->src_port,
+               (unsigned)info->dst_port, (unsigned)info->payload_len);
+    }
 }
 
 static void on_packet(parser_mt *prs, parse_rc_mt rc) {
@@ -121,6 +159,7 @@ static void on_packet(parser_mt *prs, parse_rc_mt rc) {
         if (info->is_frag != FRAG_NONE)
             printf(" frag %s", info->is_frag == FRAG_FIRST ? "first" : "later");
     }
+    print_l4(info);
     printf(" %s%s\n", rc_names[rc], info->truncated ? " truncated" : "");
 }
 
