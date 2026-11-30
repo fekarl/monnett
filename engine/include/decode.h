@@ -28,6 +28,14 @@
 #define NH_NONE 59
 #define NH_DSTOPTS 60
 
+#define IPP_ICMP 1
+#define IPP_TCP 6
+#define IPP_UDP 17
+#define IPP_ICMP6 58
+
+#define TCP_HDR_MIN 20
+#define UDP_HDR_LEN 8
+
 #define VLAN_MAX_TAGS 2
 #define VLAN_ID_MASK 0x0FFFu
 
@@ -42,5 +50,7 @@ parse_rc_mt proto_sll2(rd_mt *rd, pkt_info_mt *info);
 parse_rc_mt proto_arp(rd_mt *rd, pkt_info_mt *info, event_mt *ev);
 parse_rc_mt proto_ipv4(rd_mt *rd, pkt_info_mt *info);
 parse_rc_mt proto_ipv6(rd_mt *rd, pkt_info_mt *info);
+parse_rc_mt proto_tcp(rd_mt *rd, pkt_info_mt *info);
+parse_rc_mt proto_udp(rd_mt *rd, pkt_info_mt *info);
 
 #endif
