@@ -60,6 +60,14 @@
 #define DNS_T_AAAA 28
 #define DNS_C_IN 1
 
+#define ND_HOP_LIMIT 255
+#define ND_RA_FIXED 12
+#define ND_RA_M 0x80
+#define ND_RA_O 0x40
+#define ND_OPT_SLLA 1
+#define ND_OPT_TLLA 2
+#define ND_OPT_UNIT 8
+
 #define VLAN_MAX_TAGS 2
 #define VLAN_ID_MASK 0x0FFFu
 
@@ -79,6 +87,7 @@ parse_rc_mt proto_udp(rd_mt *rd, pkt_info_mt *info);
 parse_rc_mt proto_icmp(rd_mt *rd, pkt_info_mt *info);
 app_mt app_for(const rd_mt *rd, const pkt_info_mt *info);
 parse_rc_mt proto_dns(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
+parse_rc_mt proto_nd(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
 
 static inline void set_payload(const rd_mt *rd, pkt_info_mt *info) {
     info->payload_off = (uint16_t)rd->off;

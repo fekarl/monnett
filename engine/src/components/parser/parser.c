@@ -65,6 +65,8 @@ static parse_rc_mt parse_app(rd_mt *rd, pkt_info_mt *info, event_mt *ev) {
     switch (info->app) {
     case APP_DNS:
         return proto_dns(rd, info, ev);
+    case APP_ND:
+        return proto_nd(rd, info, ev);
     default:
         return PRS_OK;
     }
@@ -322,6 +324,29 @@ static void dump_dns(const ev_dns_mt *d) {
     printf("%s\n", d->trunc ? " trunc" : "");
 }
 
+static void dump_nd(const ev_nd_mt *nd) {
+    static const char *const names[] = {"rs", "ra", "ns", "na"};
+    char ip[INET6_ADDRSTRLEN], mac[18];
+
+    printf("%s", names[nd->type - ND_RS]);
+    if (nd->type == ND_NS || nd->type == ND_NA) {
+        fmt_ip(ip, sizeof ip, 6, nd->target);
+        printf(" %s", ip);
+    }
+    if (nd->has_lladdr) {
+        fmt_mac(mac, sizeof mac, nd->lladdr);
+        printf(" %s %s", nd->type == ND_NA ? "is-at" : "from", mac);
+    }
+    if (nd->type == ND_NA && nd->flags)
+        printf(" %s%s%s", nd->flags & ND_FLAG_R ? "R" : "",
+               nd->flags & ND_FLAG_S ? "S" : "",
+               nd->flags & ND_FLAG_O ? "O" : "");
+    if (nd->type == ND_RA)
+        printf(" %s%s", nd->flags & ND_RA_M ? "M" : "",
+               nd->flags & ND_RA_O ? "O" : "");
+    putchar('\n');
+}
+
 static void on_event(parser_mt *prs) {
     if (!prs->dump)
         return;
@@ -332,6 +357,9 @@ static void on_event(parser_mt *prs) {
         break;
     case EV_DNS:
         dump_dns(&prs->ev.u.dns);
+        break;
+    case EV_ND:
+        dump_nd(&prs->ev.u.nd);
         break;
     default:
         printf("event %d\n", (int)prs->ev.type);
