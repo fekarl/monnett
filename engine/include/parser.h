@@ -1,15 +1,15 @@
 #ifndef PARSER_H
 #define PARSER_H
 
-#include <stdatomic.h>
-#include <stdint.h>
 #include "errors.h"
 #include "pktring.h"
 #include "proto.h"
 #include "scheduler.h"
+#include <stdatomic.h>
+#include <stdint.h>
 
 #define LINK_EN10MB 1
-#define LINK_SLL2   276
+#define LINK_SLL2 276
 
 typedef struct prs_counters {
     _Atomic uint64_t parsed;
@@ -27,22 +27,23 @@ typedef struct prs_stats {
 } prs_stats_mt;
 
 typedef struct parser {
-    int          linktype;
-    int          dump;
-    pkt_info_mt  info;
-    event_mt     ev;
-    atomic_int   done;
+    int linktype;
+    int dump;
+    pkt_info_mt info;
+    event_mt ev;
+    parse_rc_mt app_rc;
+    atomic_int done;
     prs_counters_mt counters;
 } parser_mt;
 
 typedef struct parser_thread_args {
-    parser_mt            *prs;
-    pkt_pool_mt          *pool;
-    pkt_ring_mt          *ready;
+    parser_mt *prs;
+    pkt_pool_mt *pool;
+    pkt_ring_mt *ready;
     scheduler_startup_mt *startup;
     uint64_t runtime_ns, deadline_ns, period_ns;
     uint32_t batch;
-    error_info_mt         einf;
+    error_info_mt einf;
 } parser_thread_args_mt;
 
 void parser_init(parser_mt *prs, int linktype, int dump);

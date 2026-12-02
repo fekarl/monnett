@@ -6,6 +6,9 @@
 #include "decode.h"
 #include "parser.h"
 
+#define COL_W 15
+#define EV_INDENT COL_W
+
 static const char *const rc_names[] = {
     [PRS_OK] = "ok",
     [PRS_SHORT] = "short",
@@ -58,6 +61,15 @@ static parse_rc_mt parse_l4(rd_mt *rd, pkt_info_mt *info) {
     }
 }
 
+static parse_rc_mt parse_app(rd_mt *rd, pkt_info_mt *info, event_mt *ev) {
+    switch (info->app) {
+    case APP_DNS:
+        return proto_dns(rd, info, ev);
+    default:
+        return PRS_OK;
+    }
+}
+
 parse_rc_mt parse_packet(parser_mt *prs, const pkt_slot_mt *slot) {
     pkt_info_mt *info = &prs->info;
     parse_rc_mt rc;
@@ -65,6 +77,7 @@ parse_rc_mt parse_packet(parser_mt *prs, const pkt_slot_mt *slot) {
 
     memset(info, 0, sizeof *info);
     prs->ev.type = EV_NONE;
+    prs->app_rc = PRS_OK;
     info->ts_ns = slot->ts_ns;
     info->seq = slot->seq;
     info->wirelen = slot->wirelen;
@@ -81,6 +94,7 @@ parse_rc_mt parse_packet(parser_mt *prs, const pkt_slot_mt *slot) {
         info->app = (uint8_t)app_for(&rd, info);
         if (info->app != APP_NONE)
             info->layers |= L_APP;
+        prs->app_rc = parse_app(&rd, info, &prs->ev);
     }
 
     if (prs->ev.type != EV_NONE) {
@@ -88,7 +102,8 @@ parse_rc_mt parse_packet(parser_mt *prs, const pkt_slot_mt *slot) {
         prs->ev.seq = slot->seq;
     }
 
-    if (rc == PRS_SHORT && slot->caplen < slot->wirelen)
+    if ((rc == PRS_SHORT || prs->app_rc == PRS_SHORT) &&
+        slot->caplen < slot->wirelen)
         info->truncated = 1;
     return rc;
 }
@@ -101,6 +116,9 @@ void parser_account(parser_mt *prs, parse_rc_mt rc) {
         atomic_fetch_add(&c->other, 1);
     else if ((rc == PRS_SHORT && !prs->info.truncated) || rc == PRS_BAD)
         atomic_fetch_add(&c->malformed, 1);
+    if (prs->app_rc == PRS_BAD ||
+        (prs->app_rc == PRS_SHORT && !prs->info.truncated))
+        atomic_fetch_add(&c->app_bad, 1);
     if (prs->info.is_frag != FRAG_NONE)
         atomic_fetch_add(&c->frag, 1);
     if (prs->ev.type != EV_NONE)
@@ -123,96 +141,200 @@ void parser_account(parser_mt *prs, parse_rc_mt rc) {
         atomic_fetch_add(&c->per_proto[app_proto[prs->info.app]], 1);
 }
 
-static void print_mac(const uint8_t *m) {
-    printf("%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
+static int fmt_mac(char *buf, size_t n, const uint8_t *m) {
+    return snprintf(buf, n, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2],
+                    m[3], m[4], m[5]);
 }
 
-static void print_ip4(const uint8_t *a) {
-    printf("%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
+static int fmt_ip(char *buf, size_t n, uint8_t family, const uint8_t *a) {
+    char tmp[INET6_ADDRSTRLEN];
+
+    if (family == 6)
+        return snprintf(buf, n, "%s",
+                        inet_ntop(AF_INET6, a, tmp, sizeof tmp) ? tmp : "?");
+    return snprintf(buf, n, "%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
 }
 
-static void print_ip6(const uint8_t *a) {
-    char buf[INET6_ADDRSTRLEN];
-
-    printf("%s", inet_ntop(AF_INET6, a, buf, sizeof buf) ? buf : "?");
+static void fmt_addr(char *buf, size_t n, const pkt_info_mt *info, int src) {
+    if (info->layers & (L_IP4 | L_IP6))
+        fmt_ip(buf, n, info->family, src ? info->src_ip : info->dst_ip);
+    else
+        fmt_mac(buf, n, src ? info->src_mac : info->dst_mac);
 }
 
-static void print_l4(const pkt_info_mt *info) {
+static void fmt_port(char *buf, size_t n, const pkt_info_mt *info, int src) {
+    if (info->layers & (L_TCP | L_UDP))
+        snprintf(buf, n, "%u",
+                 (unsigned)(src ? info->src_port : info->dst_port));
+    else
+        buf[0] = '\0';
+}
+
+static const char *proto_name(const pkt_info_mt *info) {
+    if (info->layers & L_TCP)
+        return "tcp";
+    if (info->layers & L_UDP)
+        return "udp";
+    if (info->layers & L_ICMP)
+        return "icmp";
+    if (info->layers & L_ICMP6)
+        return "icmp6";
+    if (info->layers & L_ARP)
+        return "arp";
+    if (info->layers & L_IP4)
+        return "ip4";
+    if (info->layers & L_IP6)
+        return "ip6";
+    return "eth";
+}
+
+static void fmt_info(char *buf, size_t n, const pkt_info_mt *info) {
     static const char names[] = "FSRPAUEC";
+    char flags[9];
+    int k = 0;
 
     if (info->layers & L_TCP) {
-        printf(" | tcp %u > %u [", (unsigned)info->src_port,
-               (unsigned)info->dst_port);
         for (int i = 0; i < 8; i++)
             if (info->tcp_flags & (1u << i))
-                putchar(names[i]);
-        printf("] data %u", (unsigned)info->payload_len);
+                flags[k++] = names[i];
+        flags[k] = '\0';
+        snprintf(buf, n, "%s %u", k ? flags : "-", (unsigned)info->payload_len);
     } else if (info->layers & L_UDP) {
-        printf(" | udp %u > %u data %u", (unsigned)info->src_port,
-               (unsigned)info->dst_port, (unsigned)info->payload_len);
+        snprintf(buf, n, "%u", (unsigned)info->payload_len);
     } else if (info->layers & (L_ICMP | L_ICMP6)) {
-        printf(" | %s type %u code %u data %u",
-               info->layers & L_ICMP6 ? "icmp6" : "icmp",
-               (unsigned)info->icmp_type, (unsigned)info->icmp_code,
-               (unsigned)info->payload_len);
+        snprintf(buf, n, "%u/%u", (unsigned)info->icmp_type,
+                 (unsigned)info->icmp_code);
+    } else if (info->layers & (L_IP4 | L_IP6)) {
+        snprintf(buf, n, "p%u", (unsigned)info->ip_proto);
+    } else if (info->layers & L_ARP) {
+        buf[0] = '\0';
+    } else {
+        snprintf(buf, n, "0x%04x", (unsigned)info->ethertype);
     }
-    if (info->layers & L_APP)
-        printf(" | %s", app_names[info->app]);
+}
+
+static void col(const char *v) {
+    int n = printf("%-*s", COL_W, v);
+
+    if (n >= COL_W)
+        putchar(' ');
+}
+
+static void print_header(void) {
+    static const char *const names[] = {"#",      "len",   "proto",
+                                        "source", "sport", "destination",
+                                        "dport",  "info",  "app"};
+
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        col(names[i]);
+    putchar('\n');
 }
 
 static void on_packet(parser_mt *prs, parse_rc_mt rc) {
     const pkt_info_mt *info = &prs->info;
+    char seq[24], len[12], src[INET6_ADDRSTRLEN], dst[INET6_ADDRSTRLEN];
+    char sp[8], dp[8], inf[32];
 
     if (!prs->dump)
         return;
-    printf("#%llu %llu.%09llu %u/%u ", (unsigned long long)info->seq,
-           (unsigned long long)(info->ts_ns / 1000000000ull),
-           (unsigned long long)(info->ts_ns % 1000000000ull),
-           (unsigned)info->caplen, (unsigned)info->wirelen);
-    print_mac(info->src_mac);
-    printf(" > ");
-    print_mac(info->dst_mac);
+    snprintf(seq, sizeof seq, "%llu", (unsigned long long)info->seq);
+    snprintf(len, sizeof len, "%u", (unsigned)info->wirelen);
+    fmt_addr(src, sizeof src, info, 1);
+    fmt_addr(dst, sizeof dst, info, 0);
+    fmt_port(sp, sizeof sp, info, 1);
+    fmt_port(dp, sizeof dp, info, 0);
+    fmt_info(inf, sizeof inf, info);
+    col(seq);
+    col(len);
+    col(proto_name(info));
+    col(src);
+    col(sp);
+    col(dst);
+    col(dp);
+    col(inf);
+    col(app_names[info->app]);
     if (info->layers & L_VLAN)
-        printf(" vlan %u", (unsigned)info->vlan);
-    printf(" type 0x%04x", (unsigned)info->ethertype);
-    if (info->layers & (L_IP4 | L_IP6)) {
-        void (*print_ip)(const uint8_t *) =
-            info->family == 6 ? print_ip6 : print_ip4;
-        printf(" | ");
-        print_ip(info->src_ip);
-        printf(" > ");
-        print_ip(info->dst_ip);
-        printf(" proto %u ttl %u len %u", (unsigned)info->ip_proto,
-               (unsigned)info->ttl, (unsigned)info->ip_len);
-        if (info->is_frag != FRAG_NONE)
-            printf(" frag %s", info->is_frag == FRAG_FIRST ? "first" : "later");
-    }
-    print_l4(info);
-    printf(" %s%s\n", rc_names[rc], info->truncated ? " truncated" : "");
+        printf("v%u ", (unsigned)info->vlan);
+    if (info->is_frag != FRAG_NONE)
+        printf("frag ");
+    if (info->truncated)
+        printf("trunc");
+    else if (rc != PRS_OK)
+        printf("%s", rc_names[rc]);
+    else if (prs->app_rc != PRS_OK)
+        printf("%s-bad", app_names[info->app]);
+    putchar('\n');
 }
 
 static void dump_arp(const ev_arp_mt *a) {
-    printf("  arp %s ", a->opcode == ARP_REQUEST ? "request" : "reply");
-    print_ip4(a->sender_ip);
-    printf(" ");
-    print_mac(a->sender_mac);
-    printf(" -> ");
-    print_ip4(a->target_ip);
-    printf(" ");
-    print_mac(a->target_mac);
-    printf("%s%s\n", a->gratuitous ? " gratuitous" : "",
-           a->probe ? " probe" : "");
+    char sip[INET6_ADDRSTRLEN], tip[INET6_ADDRSTRLEN], smac[18];
+
+    fmt_ip(sip, sizeof sip, 4, a->sender_ip);
+    fmt_ip(tip, sizeof tip, 4, a->target_ip);
+    fmt_mac(smac, sizeof smac, a->sender_mac);
+    if (a->opcode == ARP_REQUEST)
+        printf("who-has %s tell %s", tip, sip);
+    else
+        printf("%s is-at %s", sip, smac);
+    printf("%s%s\n", a->gratuitous ? " grat" : "", a->probe ? " probe" : "");
+}
+static const char *dns_type_name(uint16_t t, char *buf, size_t n) {
+    switch (t) {
+    case 1:
+        return "A";
+    case 2:
+        return "NS";
+    case 5:
+        return "CNAME";
+    case 6:
+        return "SOA";
+    case 12:
+        return "PTR";
+    case 15:
+        return "MX";
+    case 16:
+        return "TXT";
+    case 28:
+        return "AAAA";
+    case 33:
+        return "SRV";
+    case 65:
+        return "HTTPS";
+    case 255:
+        return "ANY";
+    default:
+        snprintf(buf, n, "TYPE%u", (unsigned)t);
+        return buf;
+    }
+}
+
+static void dump_dns(const ev_dns_mt *d) {
+    char tbuf[16], ip[INET6_ADDRSTRLEN];
+
+    printf("%s 0x%04x %s %s", d->qr ? "resp" : "query", (unsigned)d->id,
+           d->qname, dns_type_name(d->qtype, tbuf, sizeof tbuf));
+    if (d->qr)
+        printf(" rc=%u an=%u", (unsigned)d->rcode, (unsigned)d->ancount);
+    for (uint8_t i = 0; i < d->naddrs; i++) {
+        fmt_ip(ip, sizeof ip, d->addrs[i].family, d->addrs[i].addr);
+        printf(" %s/%u", ip, (unsigned)d->addrs[i].ttl);
+    }
+    printf("%s\n", d->trunc ? " trunc" : "");
 }
 
 static void on_event(parser_mt *prs) {
     if (!prs->dump)
         return;
+    printf("%*s", EV_INDENT, "");
     switch (prs->ev.type) {
     case EV_ARP:
         dump_arp(&prs->ev.u.arp);
         break;
+    case EV_DNS:
+        dump_dns(&prs->ev.u.dns);
+        break;
     default:
-        printf("  event %d\n", (int)prs->ev.type);
+        printf("event %d\n", (int)prs->ev.type);
         break;
     }
 }
@@ -233,6 +355,8 @@ void parser_snapshot(parser_mt *prs, prs_stats_mt *s) {
 static void parser_loop(parser_thread_args_mt *args) {
     parser_mt *prs = args->prs;
 
+    if (prs->dump)
+        print_header();
     for (;;) {
         for (uint32_t n = 0; n < args->batch; n++) {
             pkt_slot_mt *slot = ring_pop(args->ready, 0);

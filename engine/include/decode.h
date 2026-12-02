@@ -48,6 +48,18 @@
 #define TLS_MAJOR 3
 #define TLS_CLIENT_HELLO 1
 
+#define DNS_HDR_LEN 12
+#define DNS_QR 0x8000u
+#define DNS_OPCODE(f) (((f) >> 11) & 0x0Fu)
+#define DNS_RCODE(f) ((f) & 0x0Fu)
+#define DNS_PTR 0xC0u
+#define DNS_PTR_HI 0x3Fu
+#define DNS_TEXT_MAX 253
+#define DNS_MAX_JUMPS 16
+#define DNS_T_A 1
+#define DNS_T_AAAA 28
+#define DNS_C_IN 1
+
 #define VLAN_MAX_TAGS 2
 #define VLAN_ID_MASK 0x0FFFu
 
@@ -66,6 +78,7 @@ parse_rc_mt proto_tcp(rd_mt *rd, pkt_info_mt *info);
 parse_rc_mt proto_udp(rd_mt *rd, pkt_info_mt *info);
 parse_rc_mt proto_icmp(rd_mt *rd, pkt_info_mt *info);
 app_mt app_for(const rd_mt *rd, const pkt_info_mt *info);
+parse_rc_mt proto_dns(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
 
 static inline void set_payload(const rd_mt *rd, pkt_info_mt *info) {
     info->payload_off = (uint16_t)rd->off;

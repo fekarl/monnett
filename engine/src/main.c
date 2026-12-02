@@ -50,8 +50,8 @@ static const char *option_name(char **argv, int opt) {
     return shortopt;
 }
 
-static error_code_mt parse_args(int argc, char **argv,
-                                cli_opts_mt *opts, error_info_mt *einf) {
+static error_code_mt parse_args(int argc, char **argv, cli_opts_mt *opts,
+                                error_info_mt *einf) {
     static const struct option longopts[] = {
         {"config", required_argument, NULL, 'c'},
         {"source", required_argument, NULL, 'i'},
@@ -101,21 +101,35 @@ static void setup_signals(sigset_t *set) {
     pthread_sigmask(SIG_BLOCK, set, NULL);
 }
 
+#define STAT_W 15
+
+static void put_stat(const char *name, uint64_t v) {
+    int n = printf("%s=%llu", name, (unsigned long long)v);
+
+    printf("%*s", n < STAT_W ? STAT_W - n : 1, "");
+}
+
 static void print_stats(engine_mt *eng, const char *when) {
     cap_stats_mt s;
     prs_stats_mt p;
     cap_snapshot(&eng->cap, &s);
     parser_snapshot(&eng->prs, &p);
-    printf("[%s] captured=%llu bytes=%llu engine_drop=%llu truncated=%llu "
-           "k_recv=%llu k_drop=%llu k_ifdrop=%llu | parsed=%llu "
-           "malformed=%llu app_bad=%llu other=%llu frag=%llu events=%llu\n",
-           when, (unsigned long long)s.captured, (unsigned long long)s.bytes,
-           (unsigned long long)s.engine_drop, (unsigned long long)s.truncated,
-           (unsigned long long)s.k_recv, (unsigned long long)s.k_drop,
-           (unsigned long long)s.k_ifdrop, (unsigned long long)p.parsed,
-           (unsigned long long)p.malformed, (unsigned long long)p.app_bad,
-           (unsigned long long)p.other, (unsigned long long)p.frag,
-           (unsigned long long)p.events);
+    if (when)
+        printf("%s\n", when);
+    put_stat("captured", s.captured);
+    put_stat("bytes", s.bytes);
+    put_stat("engine_drop", s.engine_drop);
+    put_stat("truncated", s.truncated);
+    put_stat("k_recv", s.k_recv);
+    put_stat("k_drop", s.k_drop);
+    put_stat("k_ifdrop", s.k_ifdrop);
+    put_stat("parsed", p.parsed);
+    put_stat("malformed", p.malformed);
+    put_stat("app_bad", p.app_bad);
+    put_stat("other", p.other);
+    put_stat("frag", p.frag);
+    put_stat("events", p.events);
+    putchar('\n');
     fflush(stdout);
 }
 
@@ -132,7 +146,7 @@ static int wait_for_stop(engine_mt *eng, const sigset_t *sigs) {
             continue;
 
         if (!eng->cfg.is_file)
-            print_stats(eng, "1s");
+            print_stats(eng, NULL);
         if (atomic_load(&eng->prs.done))
             return 0;
     }
@@ -140,8 +154,7 @@ static int wait_for_stop(engine_mt *eng, const sigset_t *sigs) {
 
 static int exit_code(const engine_mt *eng) { return (int)eng->einf.code; }
 
-static error_code_mt load_config(engine_mt *eng,
-                                 const cli_opts_mt *opts) {
+static error_code_mt load_config(engine_mt *eng, const cli_opts_mt *opts) {
     const char *path = opts->config ? opts->config : DEFAULT_CONFIG;
     int required = (opts->config != NULL);
 
@@ -222,7 +235,7 @@ static void run_threads(engine_mt *eng, const sigset_t *sigs) {
     }
 
     if (scheduler_wait_all(&eng->startup, STARTUP_TIMEOUT_MS, &eng->einf) !=
-        ERR_OK ||
+            ERR_OK ||
         scheduler_drop_caps(&eng->einf) != ERR_OK) {
         cap_stop(&eng->cap);
     } else {
@@ -236,7 +249,7 @@ static void run_threads(engine_mt *eng, const sigset_t *sigs) {
     pthread_join(eng->prs_thread, NULL);
     keep_thread_error(eng, &eng->cap_args.einf);
     keep_thread_error(eng, &eng->prs_args.einf);
-    print_stats(eng, "end");
+    print_stats(eng, "[end]");
     scheduler_startup_destroy(&eng->startup);
 }
 
