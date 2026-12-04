@@ -68,6 +68,30 @@
 #define ND_OPT_TLLA 2
 #define ND_OPT_UNIT 8
 
+#define DHCP_FIXED 236
+#define DHCP_CHADDR 16
+#define DHCP_MAGIC 0x63825363u
+#define BOOTREQUEST 1
+#define BOOTREPLY 2
+#define DO_PAD 0
+#define DO_HOSTNAME 12
+#define DO_REQ_IP 50
+#define DO_MSG_TYPE 53
+#define DO_SERVER_ID 54
+#define DO_CLIENT_ID 61
+#define DO_END 255
+
+#define DHCP6_ADVERTISE 2
+#define DHCP6_REPLY 7
+#define DHCP6_RELAY_FORW 12
+#define DHCP6_RELAY_REPL 13
+#define D6O_CLIENTID 1
+#define D6O_SERVERID 2
+#define D6O_IA_NA 3
+#define D6O_IAADDR 5
+#define D6O_FQDN 39
+#define D6_IA_NA_FIXED 12
+
 #define VLAN_MAX_TAGS 2
 #define VLAN_ID_MASK 0x0FFFu
 
@@ -88,6 +112,8 @@ parse_rc_mt proto_icmp(rd_mt *rd, pkt_info_mt *info);
 app_mt app_for(const rd_mt *rd, const pkt_info_mt *info);
 parse_rc_mt proto_dns(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
 parse_rc_mt proto_nd(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
+parse_rc_mt proto_dhcp(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
+parse_rc_mt proto_dhcp6(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
 
 static inline void set_payload(const rd_mt *rd, pkt_info_mt *info) {
     info->payload_off = (uint16_t)rd->off;

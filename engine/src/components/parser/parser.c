@@ -67,6 +67,10 @@ static parse_rc_mt parse_app(rd_mt *rd, pkt_info_mt *info, event_mt *ev) {
         return proto_dns(rd, info, ev);
     case APP_ND:
         return proto_nd(rd, info, ev);
+    case APP_DHCP:
+        return proto_dhcp(rd, info, ev);
+    case APP_DHCP6:
+        return proto_dhcp6(rd, info, ev);
     default:
         return PRS_OK;
     }
@@ -347,6 +351,63 @@ static void dump_nd(const ev_nd_mt *nd) {
     putchar('\n');
 }
 
+static const char *dhcp_type_name(const ev_dhcp_mt *d) {
+    static const char *const v4[] = {"?",       "discover", "offer",
+                                     "request", "decline",  "ack",
+                                     "nak",     "release",  "inform"};
+    static const char *const v6[] = {
+        "?",      "solicit", "advertise", "request", "confirm",     "renew",
+        "rebind", "reply",   "release",   "decline", "reconfigure", "info-req"};
+
+    if (d->version == 4)
+        return d->msg_type < sizeof v4 / sizeof v4[0] ? v4[d->msg_type] : "?";
+    return d->msg_type < sizeof v6 / sizeof v6[0] ? v6[d->msg_type] : "?";
+}
+
+static int all_zero(const uint8_t *p, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        if (p[i])
+            return 0;
+    return 1;
+}
+
+static void print_hex(const char *label, const uint8_t *p, uint8_t n) {
+    printf(" %s ", label);
+    for (uint8_t i = 0; i < n; i++)
+        printf("%02x", p[i]);
+}
+
+static void dump_dhcp(const ev_dhcp_mt *d) {
+    size_t alen = d->version == 4 ? 4 : 16;
+    char ip[INET6_ADDRSTRLEN], mac[18];
+
+    printf("dhcp%u %s xid 0x%x", (unsigned)d->version, dhcp_type_name(d),
+           (unsigned)d->xid);
+    if (!all_zero(d->client_mac, 6)) {
+        fmt_mac(mac, sizeof mac, d->client_mac);
+        printf(" mac %s", mac);
+    }
+    if (d->client_duid_len && d->version == 6)
+        print_hex("duid", d->client_duid, d->client_duid_len);
+    if (d->hostname[0])
+        printf(" host %s", d->hostname);
+    if (!all_zero(d->requested_ip, alen)) {
+        fmt_ip(ip, sizeof ip, d->version, d->requested_ip);
+        printf(" req %s", ip);
+    }
+    if (!all_zero(d->yiaddr, alen)) {
+        fmt_ip(ip, sizeof ip, d->version, d->yiaddr);
+        printf(" addr %s", ip);
+    }
+    if (d->version == 4 && d->server_id_len == 4) {
+        fmt_ip(ip, sizeof ip, 4, d->server_id);
+        printf(" server %s", ip);
+    } else if (d->server_id_len) {
+        print_hex("server", d->server_id, d->server_id_len);
+    }
+    printf("%s\n", d->trunc ? " trunc" : "");
+}
+
 static void on_event(parser_mt *prs) {
     if (!prs->dump)
         return;
@@ -360,6 +421,9 @@ static void on_event(parser_mt *prs) {
         break;
     case EV_ND:
         dump_nd(&prs->ev.u.nd);
+        break;
+    case EV_DHCP:
+        dump_dhcp(&prs->ev.u.dhcp);
         break;
     default:
         printf("event %d\n", (int)prs->ev.type);
