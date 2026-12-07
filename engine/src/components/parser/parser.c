@@ -2,12 +2,14 @@
 #include <sched.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "decode.h"
 #include "parser.h"
 
-#define COL_W 15
-#define EV_INDENT COL_W
+#define EV_INDENT 19
+
+static const int col_w[] = {7, 6, 6, 18, 7, 18, 7, 11, 6};
 
 static const char *const rc_names[] = {
     [PRS_OK] = "ok",
@@ -26,10 +28,17 @@ static const proto_mt app_proto[] = {
     [APP_TLS] = PROTO_TLS, [APP_ND] = PROTO_ND,
 };
 
-void parser_init(parser_mt *prs, int linktype, int dump) {
+static void on_flow(const flow_record_mt *r, void *ctx);
+
+void parser_init(parser_mt *prs, int linktype, int dump, flow_table_mt *flows,
+                 int live) {
     memset(prs, 0, sizeof *prs);
     prs->linktype = linktype;
     prs->dump = dump;
+    prs->flows = flows;
+    prs->live = live;
+    if (flows != NULL)
+        flow_set_emit(flows, on_flow, prs);
 }
 
 static parse_rc_mt parse_l3(rd_mt *rd, pkt_info_mt *info, event_mt *ev) {
@@ -71,6 +80,8 @@ static parse_rc_mt parse_app(rd_mt *rd, pkt_info_mt *info, event_mt *ev) {
         return proto_dhcp(rd, info, ev);
     case APP_DHCP6:
         return proto_dhcp6(rd, info, ev);
+    case APP_TLS:
+        return proto_tls(rd, info, ev);
     default:
         return PRS_OK;
     }
@@ -219,10 +230,10 @@ static void fmt_info(char *buf, size_t n, const pkt_info_mt *info) {
     }
 }
 
-static void col(const char *v) {
-    int n = printf("%-*s", COL_W, v);
+static void col(int c, const char *v) {
+    int n = printf("%-*s", col_w[c], v);
 
-    if (n >= COL_W)
+    if (n >= col_w[c])
         putchar(' ');
 }
 
@@ -232,7 +243,7 @@ static void print_header(void) {
                                         "dport",  "info",  "app"};
 
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
-        col(names[i]);
+        col((int)i, names[i]);
     putchar('\n');
 }
 
@@ -250,15 +261,15 @@ static void on_packet(parser_mt *prs, parse_rc_mt rc) {
     fmt_port(sp, sizeof sp, info, 1);
     fmt_port(dp, sizeof dp, info, 0);
     fmt_info(inf, sizeof inf, info);
-    col(seq);
-    col(len);
-    col(proto_name(info));
-    col(src);
-    col(sp);
-    col(dst);
-    col(dp);
-    col(inf);
-    col(app_names[info->app]);
+    col(0, seq);
+    col(1, len);
+    col(2, proto_name(info));
+    col(3, src);
+    col(4, sp);
+    col(5, dst);
+    col(6, dp);
+    col(7, inf);
+    col(8, app_names[info->app]);
     if (info->layers & L_VLAN)
         printf("v%u ", (unsigned)info->vlan);
     if (info->is_frag != FRAG_NONE)
@@ -408,6 +419,87 @@ static void dump_dhcp(const ev_dhcp_mt *d) {
     printf("%s\n", d->trunc ? " trunc" : "");
 }
 
+static int is_grease(uint16_t v) {
+    return (v & 0x0F0F) == 0x0A0A && (v >> 8) == (v & 0xFF);
+}
+
+static const char *tls_version(const ev_tls_mt *t) {
+    uint16_t best = t->hello_version;
+
+    for (uint8_t i = 0; i < t->n_versions; i++)
+        if (!is_grease(t->versions[i]) && t->versions[i] > best)
+            best = t->versions[i];
+    switch (best) {
+    case 0x0304:
+        return "1.3";
+    case 0x0303:
+        return "1.2";
+    case 0x0302:
+        return "1.1";
+    case 0x0301:
+        return "1.0";
+    default:
+        return "?";
+    }
+}
+
+static void dump_tls(const ev_tls_mt *t) {
+    printf("tls %s v%s", t->sni[0] ? t->sni : "-", tls_version(t));
+    for (uint8_t i = 0; i < t->n_alpn; i++)
+        printf("%s%s", i == 0 ? " alpn " : ",", t->alpn[i]);
+    printf(" c=%u e=%u g=%u", (unsigned)t->n_ciphers, (unsigned)t->n_exts,
+           (unsigned)t->n_groups);
+    printf("%s\n", t->trunc ? " trunc" : "");
+}
+
+static void on_flow(const flow_record_mt *r, void *ctx) {
+    static const char *const ends[] = {"idle", "active", "closed", "evict",
+                                       "end"};
+    static const char letters[] = "FSRPAUEC";
+    const parser_mt *prs = ctx;
+    char src[INET6_ADDRSTRLEN], dst[INET6_ADDRSTRLEN], sp[8], dp[8];
+    char tmp[48], flags[2][9];
+    uint64_t dur = r->last_ns - r->first_ns;
+    const char *proto = r->proto == IPP_TCP     ? "tcp"
+                        : r->proto == IPP_UDP   ? "udp"
+                        : r->proto == IPP_ICMP  ? "icmp"
+                        : r->proto == IPP_ICMP6 ? "icmp6"
+                                                : "ip";
+
+    if (!prs->dump)
+        return;
+    fmt_ip(src, sizeof src, r->family, r->src_ip);
+    fmt_ip(dst, sizeof dst, r->family, r->dst_ip);
+    snprintf(sp, sizeof sp, "%u", (unsigned)r->src_port);
+    snprintf(dp, sizeof dp, "%u", (unsigned)r->dst_port);
+    col(0, "flow");
+    snprintf(tmp, sizeof tmp, "%llu",
+             (unsigned long long)(r->bytes[0] + r->bytes[1]));
+    col(1, tmp);
+    col(2, proto);
+    col(3, src);
+    col(4, r->proto == IPP_TCP || r->proto == IPP_UDP ? sp : "");
+    col(5, dst);
+    col(6, r->proto == IPP_TCP || r->proto == IPP_UDP ? dp : "");
+    snprintf(tmp, sizeof tmp, "%llu/%llu", (unsigned long long)r->pkts[0],
+             (unsigned long long)r->pkts[1]);
+    col(7, tmp);
+    col(8, app_names[r->app]);
+    for (int d = 0; d < 2; d++) {
+        int k = 0;
+
+        for (int i = 0; i < 8; i++)
+            if (r->tcp_flags[d] & (1u << i))
+                flags[d][k++] = letters[i];
+        flags[d][k] = '\0';
+    }
+    if (r->proto == IPP_TCP)
+        printf("%s/%s ", flags[0][0] ? flags[0] : "-",
+               flags[1][0] ? flags[1] : "-");
+    printf("%llu.%03llus %s\n", (unsigned long long)(dur / 1000000000ull),
+           (unsigned long long)(dur / 1000000ull % 1000ull), ends[r->end]);
+}
+
 static void on_event(parser_mt *prs) {
     if (!prs->dump)
         return;
@@ -424,6 +516,9 @@ static void on_event(parser_mt *prs) {
         break;
     case EV_DHCP:
         dump_dhcp(&prs->ev.u.dhcp);
+        break;
+    case EV_TLS:
+        dump_tls(&prs->ev.u.tls);
         break;
     default:
         printf("event %d\n", (int)prs->ev.type);
@@ -444,13 +539,40 @@ void parser_snapshot(parser_mt *prs, prs_stats_mt *s) {
         s->per_proto[i] = atomic_load(&c->per_proto[i]);
 }
 
+static int flow_wants(const parser_mt *prs, parse_rc_mt rc) {
+    const pkt_info_mt *info = &prs->info;
+
+    if (!(info->layers & (L_IP4 | L_IP6)) || info->is_frag == FRAG_LATER)
+        return 0;
+    return rc == PRS_OK || rc == PRS_OTHER || info->truncated;
+}
+
+static uint64_t realtime_ns(void) {
+    struct timespec ts;
+
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static void idle_sweep(parser_mt *prs) {
+    uint64_t now;
+
+    if (prs->flows == NULL || !prs->live)
+        return;
+    now = realtime_ns();
+    if (now >= prs->flows->last_sweep_ns + FLOW_SWEEP_NS)
+        flow_sweep(prs->flows, now);
+}
+
 static void parser_loop(parser_thread_args_mt *args) {
     parser_mt *prs = args->prs;
 
     if (prs->dump)
         print_header();
     for (;;) {
-        for (uint32_t n = 0; n < args->batch; n++) {
+        uint32_t n;
+
+        for (n = 0; n < args->batch; n++) {
             pkt_slot_mt *slot = ring_pop(args->ready, 0);
             if (slot == NULL)
                 break;
@@ -459,12 +581,18 @@ static void parser_loop(parser_thread_args_mt *args) {
             on_packet(prs, rc);
             if (prs->ev.type != EV_NONE)
                 on_event(prs);
+            if (prs->flows != NULL && flow_wants(prs, rc))
+                flow_update(prs->flows, &prs->info);
             pool_put(args->pool, slot);
         }
         if (ring_is_done(args->ready))
             break;
+        if (n == 0)
+            idle_sweep(prs);
         sched_yield();
     }
+    if (prs->flows != NULL)
+        flow_flush(prs->flows);
 }
 
 void *parser_thread(void *arg) {

@@ -10,7 +10,7 @@ BUILD = build
 OBJ_D = $(BUILD)/obj
 BIN   = $(BUILD)/monnett
 
-COMPONENTS = capturer parser
+COMPONENTS = capturer parser flow
 
 SRCS = src/main.c \
        $(sort $(wildcard src/common/*.c)) \

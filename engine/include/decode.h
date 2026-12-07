@@ -47,6 +47,15 @@
 #define TLS_HANDSHAKE 0x16
 #define TLS_MAJOR 3
 #define TLS_CLIENT_HELLO 1
+#define TLS_RANDOM_LEN 32
+#define TLS_HS_HDR 4
+#define TE_SNI 0
+#define TE_GROUPS 10
+#define TE_POINTS 11
+#define TE_SIG_ALGS 13
+#define TE_ALPN 16
+#define TE_VERSIONS 43
+#define TLS_SNI_HOST 0
 
 #define DNS_HDR_LEN 12
 #define DNS_QR 0x8000u
@@ -114,6 +123,7 @@ parse_rc_mt proto_dns(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
 parse_rc_mt proto_nd(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
 parse_rc_mt proto_dhcp(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
 parse_rc_mt proto_dhcp6(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
+parse_rc_mt proto_tls(rd_mt *rd, const pkt_info_mt *info, event_mt *ev);
 
 static inline void set_payload(const rd_mt *rd, pkt_info_mt *info) {
     info->payload_off = (uint16_t)rd->off;

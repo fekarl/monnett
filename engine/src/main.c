@@ -9,6 +9,7 @@
 #include "capturer.h"
 #include "config.h"
 #include "errors.h"
+#include "flow.h"
 #include "parser.h"
 #include "pktring.h"
 #include "scheduler.h"
@@ -22,6 +23,7 @@ typedef struct engine {
     pkt_pool_mt pool;
     pkt_ring_mt ready;
     parser_mt prs;
+    flow_table_mt flows;
     scheduler_startup_mt startup;
     capture_thread_args_mt cap_args;
     parser_thread_args_mt prs_args;
@@ -32,11 +34,12 @@ typedef struct engine {
 
 static void usage(FILE *f, const char *prog) {
     fprintf(f,
-            "usage: %s [--config FILE] [-i SOURCE] [-f FILTER] [-d]\n"
+            "usage: %s [--config FILE] [-i SOURCE] [-f FILTER] [-d] [-s]\n"
             "  -c, --config FILE   settings file (default: %s)\n"
             "  -i, --source SRC    interface\n"
             "  -f, --filter EXPR   BPF filter\n"
             "  -d, --dump          one line per packet\n"
+            "  -s, --stats         print counters every second\n"
             "  -h, --help          please help me\n",
             prog, DEFAULT_CONFIG);
 }
@@ -57,6 +60,7 @@ static error_code_mt parse_args(int argc, char **argv, cli_opts_mt *opts,
         {"source", required_argument, NULL, 'i'},
         {"filter", required_argument, NULL, 'f'},
         {"dump", no_argument, NULL, 'd'},
+        {"stats", no_argument, NULL, 's'},
         {"help", no_argument, NULL, 'h'},
         {NULL, 0, NULL, 0}};
 
@@ -64,7 +68,8 @@ static error_code_mt parse_args(int argc, char **argv, cli_opts_mt *opts,
     opterr = 0;
 
     int opt;
-    while ((opt = getopt_long(argc, argv, ":c:i:f:dh", longopts, NULL)) != -1) {
+    while ((opt = getopt_long(argc, argv, ":c:i:f:dsh", longopts, NULL)) !=
+           -1) {
         switch (opt) {
         case 'c':
             opts->config = optarg;
@@ -77,6 +82,9 @@ static error_code_mt parse_args(int argc, char **argv, cli_opts_mt *opts,
             break;
         case 'd':
             opts->dump = 1;
+            break;
+        case 's':
+            opts->stats = 1;
             break;
         case 'h':
             opts->help = 1;
@@ -112,8 +120,10 @@ static void put_stat(const char *name, uint64_t v) {
 static void print_stats(engine_mt *eng, const char *when) {
     cap_stats_mt s;
     prs_stats_mt p;
+    flow_stats_mt f;
     cap_snapshot(&eng->cap, &s);
     parser_snapshot(&eng->prs, &p);
+    flow_snapshot(&eng->flows, &f);
     if (when)
         printf("%s\n", when);
     put_stat("captured", s.captured);
@@ -129,6 +139,9 @@ static void print_stats(engine_mt *eng, const char *when) {
     put_stat("other", p.other);
     put_stat("frag", p.frag);
     put_stat("events", p.events);
+    put_stat("flows", f.active);
+    put_stat("flows_out", f.exported);
+    put_stat("evicted", f.evicted);
     putchar('\n');
     fflush(stdout);
 }
@@ -145,7 +158,7 @@ static int wait_for_stop(engine_mt *eng, const sigset_t *sigs) {
         if (sig < 0 && errno == EINTR)
             continue;
 
-        if (!eng->cfg.is_file)
+        if (!eng->cfg.is_file && eng->cfg.stats)
             print_stats(eng, NULL);
         if (atomic_load(&eng->prs.done))
             return 0;
@@ -221,7 +234,8 @@ static void keep_thread_error(engine_mt *eng, const error_info_mt *einf) {
 
 static void run_threads(engine_mt *eng, const sigset_t *sigs) {
     scheduler_startup_init(&eng->startup, 2);
-    parser_init(&eng->prs, eng->cap.linktype, eng->cfg.dump);
+    parser_init(&eng->prs, eng->cap.linktype, eng->cfg.dump, &eng->flows,
+                !eng->cfg.is_file);
 
     if (start_parser(eng) != 0) {
         scheduler_startup_destroy(&eng->startup);
@@ -262,9 +276,15 @@ static void run_engine(engine_mt *eng) {
         if (rc != 0) {
             error_fail(&eng->einf, ERR_NOMEM, "ring_init", strerror(rc));
         } else {
-            sigset_t sigs;
-            setup_signals(&sigs);
-            run_threads(eng, &sigs);
+            if (flow_init(&eng->flows, eng->cfg.flow_slots,
+                          (uint64_t)eng->cfg.flow_idle_s * 1000000000ull,
+                          (uint64_t)eng->cfg.flow_active_s * 1000000000ull,
+                          &eng->einf) == ERR_OK) {
+                sigset_t sigs;
+                setup_signals(&sigs);
+                run_threads(eng, &sigs);
+                flow_destroy(&eng->flows);
+            }
             ring_destroy(&eng->ready);
         }
         pool_destroy(&eng->pool);

@@ -2,6 +2,7 @@
 #define PARSER_H
 
 #include "errors.h"
+#include "flow.h"
 #include "pktring.h"
 #include "proto.h"
 #include "scheduler.h"
@@ -32,6 +33,8 @@ typedef struct parser {
     pkt_info_mt info;
     event_mt ev;
     parse_rc_mt app_rc;
+    flow_table_mt *flows;
+    int live;
     atomic_int done;
     prs_counters_mt counters;
 } parser_mt;
@@ -46,7 +49,8 @@ typedef struct parser_thread_args {
     error_info_mt einf;
 } parser_thread_args_mt;
 
-void parser_init(parser_mt *prs, int linktype, int dump);
+void parser_init(parser_mt *prs, int linktype, int dump, flow_table_mt *flows,
+                 int live);
 parse_rc_mt parse_packet(parser_mt *prs, const pkt_slot_mt *slot);
 void parser_account(parser_mt *prs, parse_rc_mt rc);
 void parser_snapshot(parser_mt *prs, prs_stats_mt *s);
