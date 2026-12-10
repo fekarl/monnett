@@ -7,5 +7,5 @@ __pycache__/
 logs/
 tests/
 notes/
-tools/
+!tools/mtsetup.sh
 .vscode/
