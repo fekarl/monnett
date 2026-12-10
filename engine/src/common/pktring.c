@@ -6,7 +6,8 @@
 #include "errors.h"
 #include "pktring.h"
 
-int ring_init(pkt_ring_mt *r, uint32_t capacity) {
+int ring_init(pkt_ring_mt *r, uint32_t capacity)
+{
     pthread_condattr_t attr;
 
     memset(r, 0, sizeof *r);
@@ -24,7 +25,8 @@ int ring_init(pkt_ring_mt *r, uint32_t capacity) {
     return 0;
 }
 
-void ring_destroy(pkt_ring_mt *r) {
+void ring_destroy(pkt_ring_mt *r)
+{
     pthread_cond_destroy(&r->not_full);
     pthread_cond_destroy(&r->not_empty);
     pthread_mutex_destroy(&r->lock);
@@ -32,7 +34,8 @@ void ring_destroy(pkt_ring_mt *r) {
     r->items = NULL;
 }
 
-int ring_push(pkt_ring_mt *r, pkt_slot_mt *s) {
+int ring_push(pkt_ring_mt *r, pkt_slot_mt *s)
+{
     int rc = -1;
 
     pthread_mutex_lock(&r->lock);
@@ -49,7 +52,8 @@ int ring_push(pkt_ring_mt *r, pkt_slot_mt *s) {
     return rc;
 }
 
-static void deadline_after(struct timespec *ts, int ms) {
+static void deadline_after(struct timespec *ts, int ms)
+{
     clock_gettime(CLOCK_MONOTONIC, ts);
     ts->tv_sec += ms / 1000;
     ts->tv_nsec += (long)(ms % 1000) * 1000000L;
@@ -59,7 +63,8 @@ static void deadline_after(struct timespec *ts, int ms) {
     }
 }
 
-pkt_slot_mt *ring_pop(pkt_ring_mt *r, int timeout_ms) {
+pkt_slot_mt *ring_pop(pkt_ring_mt *r, int timeout_ms)
+{
     pkt_slot_mt *s = NULL;
     struct timespec until;
 
@@ -81,14 +86,16 @@ pkt_slot_mt *ring_pop(pkt_ring_mt *r, int timeout_ms) {
     return s;
 }
 
-void ring_close(pkt_ring_mt *r) {
+void ring_close(pkt_ring_mt *r)
+{
     pthread_mutex_lock(&r->lock);
     r->closed = 1;
     pthread_cond_broadcast(&r->not_empty);
     pthread_mutex_unlock(&r->lock);
 }
 
-int ring_is_done(pkt_ring_mt *r) {
+int ring_is_done(pkt_ring_mt *r)
+{
     int done;
 
     pthread_mutex_lock(&r->lock);
@@ -98,7 +105,8 @@ int ring_is_done(pkt_ring_mt *r) {
 }
 
 error_code_mt pool_init(pkt_pool_mt *pool, uint32_t nslots,
-                        error_info_mt *einf) {
+                        error_info_mt *einf)
+{
     memset(pool, 0, sizeof *pool);
     if (nslots == 0)
         return error_fail(einf, ERR_NOMEM, "pool_init", "zero slots");
@@ -121,17 +129,20 @@ error_code_mt pool_init(pkt_pool_mt *pool, uint32_t nslots,
     return ERR_OK;
 }
 
-pkt_slot_mt *pool_get(pkt_pool_mt *pool, int wait) {
+pkt_slot_mt *pool_get(pkt_pool_mt *pool, int wait)
+{
     return ring_pop(&pool->free, wait ? POOL_WAIT_MS : 0);
 }
 
-void pool_put(pkt_pool_mt *pool, pkt_slot_mt *slot) {
+void pool_put(pkt_pool_mt *pool, pkt_slot_mt *slot)
+{
     if (slot == NULL)
         return;
     ring_push(&pool->free, slot);
 }
 
-void pool_destroy(pkt_pool_mt *pool) {
+void pool_destroy(pkt_pool_mt *pool)
+{
     if (pool->slots == NULL)
         return;
     ring_destroy(&pool->free);

@@ -1,41 +1,41 @@
 #ifndef FLOW_H
 #define FLOW_H
 
-#include "errors.h"
-#include "proto.h"
 #include <stdatomic.h>
 #include <stdint.h>
+#include "errors.h"
+#include "proto.h"
 
-#define FLOW_NIL UINT32_MAX
-#define FLOW_FWD 0
-#define FLOW_REV 1
-#define FLOW_CLOSE_NS 5000000000ull
-#define FLOW_SWEEP_NS 1000000000ull
-#define FLOW_SWEEP_MAX 4096
+#define FLOW_NIL        UINT32_MAX
+#define FLOW_FWD        0
+#define FLOW_REV        1
+#define FLOW_CLOSE_NS   5000000000ull
+#define FLOW_SWEEP_NS   1000000000ull
+#define FLOW_SWEEP_MAX  4096
 
 typedef enum flow_end {
-    FLOW_END_IDLE = 0,
-    FLOW_END_ACTIVE = 1,
-    FLOW_END_CLOSED = 2,
-    FLOW_END_EVICT = 3,
+    FLOW_END_IDLE     = 0,
+    FLOW_END_ACTIVE   = 1,
+    FLOW_END_CLOSED   = 2,
+    FLOW_END_EVICT    = 3,
     FLOW_END_SHUTDOWN = 4,
 } flow_end_mt;
 
 typedef struct flow_key {
-    uint8_t family;
-    uint8_t proto;
+    uint8_t  family;
+    uint8_t  proto;
     uint16_t vlan;
     uint16_t port_a, port_b;
-    uint8_t ip_a[16], ip_b[16];
+    uint8_t  ip_a[16], ip_b[16];
 } flow_key_mt;
 
 typedef struct flow {
     flow_key_mt key;
-    uint8_t src_is_a;
-    uint8_t app;
-    uint8_t fin;
-    uint8_t closed;
-    uint8_t tcp_flags[2];
+    uint8_t  src_is_a;
+    uint8_t  app;
+    uint8_t  fin;
+    uint8_t  closed;
+    uint8_t  tcp_flags[2];
     uint64_t first_ns, last_ns;
     uint64_t pkts[2], bytes[2];
     uint64_t iat_min_ns, iat_max_ns, iat_sum_ns;
@@ -43,13 +43,13 @@ typedef struct flow {
 } flow_mt;
 
 typedef struct flow_record {
-    uint8_t family, proto, app, end;
+    uint8_t  family, proto, app, end;
     uint16_t vlan;
     uint16_t src_port, dst_port;
-    uint8_t src_ip[16], dst_ip[16];
+    uint8_t  src_ip[16], dst_ip[16];
     uint64_t first_ns, last_ns;
     uint64_t pkts[2], bytes[2];
-    uint8_t tcp_flags[2];
+    uint8_t  tcp_flags[2];
     uint64_t iat_min_ns, iat_max_ns, iat_mean_ns;
 } flow_record_mt;
 
@@ -68,15 +68,15 @@ typedef struct flow_stats {
 } flow_stats_mt;
 
 typedef struct flow_table {
-    flow_mt *flows;
-    uint32_t *buckets;
-    uint32_t capacity, mask;
-    uint32_t free_head, lru_head, lru_tail;
-    uint64_t seed;
-    uint64_t idle_ns, active_ns;
-    uint64_t last_sweep_ns;
+    flow_mt     *flows;
+    uint32_t    *buckets;
+    uint32_t     capacity, mask;
+    uint32_t     free_head, lru_head, lru_tail;
+    uint64_t     seed;
+    uint64_t     idle_ns, active_ns;
+    uint64_t     last_sweep_ns;
     flow_emit_fn emit;
-    void *ctx;
+    void        *ctx;
     flow_counters_mt counters;
 } flow_table_mt;
 

@@ -2,12 +2,14 @@
 
 #include "decode.h"
 
-static char text_char(uint8_t c) {
+static char text_char(uint8_t c)
+{
     return c > 0x20 && c < 0x7F ? (char)c : '?';
 }
 
 static parse_rc_mt list16(rd_mt *rd, uint16_t *out, uint8_t *n, uint8_t max,
-                          uint32_t len, ev_tls_mt *t) {
+                          uint32_t len, ev_tls_mt *t)
+{
     rd_mt l;
     uint16_t v;
 
@@ -26,7 +28,8 @@ static parse_rc_mt list16(rd_mt *rd, uint16_t *out, uint8_t *n, uint8_t max,
 }
 
 static parse_rc_mt vec16(rd_mt *rd, uint16_t *out, uint8_t *n, uint8_t max,
-                         ev_tls_mt *t) {
+                         ev_tls_mt *t)
+{
     uint16_t len;
 
     if (rd_be16(rd, &len))
@@ -34,7 +37,8 @@ static parse_rc_mt vec16(rd_mt *rd, uint16_t *out, uint8_t *n, uint8_t max,
     return list16(rd, out, n, max, len, t);
 }
 
-static void ext_sni(rd_mt *e, ev_tls_mt *t) {
+static void ext_sni(rd_mt *e, ev_tls_mt *t)
+{
     uint16_t list, len;
     uint8_t type, c;
     uint32_t n = 0;
@@ -52,7 +56,8 @@ static void ext_sni(rd_mt *e, ev_tls_mt *t) {
     t->sni[n] = '\0';
 }
 
-static void ext_points(rd_mt *e, ev_tls_mt *t) {
+static void ext_points(rd_mt *e, ev_tls_mt *t)
+{
     uint8_t len, v;
 
     if (rd_u8(e, &len))
@@ -66,7 +71,8 @@ static void ext_points(rd_mt *e, ev_tls_mt *t) {
     }
 }
 
-static void ext_alpn(rd_mt *e, ev_tls_mt *t) {
+static void ext_alpn(rd_mt *e, ev_tls_mt *t)
+{
     uint16_t list;
     uint8_t len, c;
 
@@ -88,14 +94,16 @@ static void ext_alpn(rd_mt *e, ev_tls_mt *t) {
     }
 }
 
-static void ext_versions(rd_mt *e, ev_tls_mt *t) {
+static void ext_versions(rd_mt *e, ev_tls_mt *t)
+{
     uint8_t len;
 
     if (!rd_u8(e, &len))
         list16(e, t->versions, &t->n_versions, TLS_VERSIONS_MAX, len, t);
 }
 
-static parse_rc_mt extensions(rd_mt *rd, ev_tls_mt *t) {
+static parse_rc_mt extensions(rd_mt *rd, ev_tls_mt *t)
+{
     uint16_t total;
     rd_mt all;
     int cut = 0;
@@ -146,7 +154,8 @@ static parse_rc_mt extensions(rd_mt *rd, ev_tls_mt *t) {
     return cut ? PRS_SHORT : PRS_OK;
 }
 
-static parse_rc_mt client_hello(rd_mt *rd, ev_tls_mt *t) {
+static parse_rc_mt client_hello(rd_mt *rd, ev_tls_mt *t)
+{
     uint8_t sid_len, comp_len;
     parse_rc_mt rc;
 
@@ -161,7 +170,8 @@ static parse_rc_mt client_hello(rd_mt *rd, ev_tls_mt *t) {
     return extensions(rd, t);
 }
 
-parse_rc_mt proto_tls(rd_mt *rd, const pkt_info_mt *info, event_mt *ev) {
+parse_rc_mt proto_tls(rd_mt *rd, const pkt_info_mt *info, event_mt *ev)
+{
     ev_tls_mt *t = &ev->u.tls;
     uint8_t type, hs_type;
     uint16_t version, rec_len;

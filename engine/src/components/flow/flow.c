@@ -7,7 +7,8 @@
 
 #define FNV_PRIME 0x100000001b3ull
 
-static uint64_t key_hash(const flow_table_mt *ft, const flow_key_mt *k) {
+static uint64_t key_hash(const flow_table_mt *ft, const flow_key_mt *k)
+{
     const uint8_t *p = (const uint8_t *)k;
     uint64_t h = ft->seed;
 
@@ -18,7 +19,8 @@ static uint64_t key_hash(const flow_table_mt *ft, const flow_key_mt *k) {
     return h ^ (h >> 29);
 }
 
-static uint64_t make_seed(void) {
+static uint64_t make_seed(void)
+{
     uint64_t seed;
     struct timespec ts;
 
@@ -28,7 +30,8 @@ static uint64_t make_seed(void) {
     return (uint64_t)ts.tv_nsec ^ ((uint64_t)ts.tv_sec << 32);
 }
 
-static uint32_t pow2_at_least(uint32_t n) {
+static uint32_t pow2_at_least(uint32_t n)
+{
     uint32_t p = 1;
 
     while (p < n)
@@ -37,7 +40,8 @@ static uint32_t pow2_at_least(uint32_t n) {
 }
 
 error_code_mt flow_init(flow_table_mt *ft, uint32_t capacity, uint64_t idle_ns,
-                        uint64_t active_ns, error_info_mt *einf) {
+                        uint64_t active_ns, error_info_mt *einf)
+{
     uint32_t nb;
 
     memset(ft, 0, sizeof *ft);
@@ -64,20 +68,23 @@ error_code_mt flow_init(flow_table_mt *ft, uint32_t capacity, uint64_t idle_ns,
     return ERR_OK;
 }
 
-void flow_destroy(flow_table_mt *ft) {
+void flow_destroy(flow_table_mt *ft)
+{
     free(ft->flows);
     free(ft->buckets);
     ft->flows = NULL;
     ft->buckets = NULL;
 }
 
-void flow_set_emit(flow_table_mt *ft, flow_emit_fn emit, void *ctx) {
+void flow_set_emit(flow_table_mt *ft, flow_emit_fn emit, void *ctx)
+{
     ft->emit = emit;
     ft->ctx = ctx;
 }
 
 static int side_cmp(const uint8_t *ip1, uint16_t p1, const uint8_t *ip2,
-                    uint16_t p2) {
+                    uint16_t p2)
+{
     int c = memcmp(ip1, ip2, 16);
 
     if (c != 0)
@@ -85,9 +92,10 @@ static int side_cmp(const uint8_t *ip1, uint16_t p1, const uint8_t *ip2,
     return (p1 > p2) - (p1 < p2);
 }
 
-static int make_key(const pkt_info_mt *info, flow_key_mt *k) {
-    int src_is_a = side_cmp(info->src_ip, info->src_port, info->dst_ip,
-                            info->dst_port) <= 0;
+static int make_key(const pkt_info_mt *info, flow_key_mt *k)
+{
+    int src_is_a =
+        side_cmp(info->src_ip, info->src_port, info->dst_ip, info->dst_port) <= 0;
 
     memset(k, 0, sizeof *k);
     k->family = info->family;
@@ -107,7 +115,8 @@ static int make_key(const pkt_info_mt *info, flow_key_mt *k) {
     return src_is_a;
 }
 
-static void lru_unlink(flow_table_mt *ft, uint32_t i) {
+static void lru_unlink(flow_table_mt *ft, uint32_t i)
+{
     flow_mt *f = &ft->flows[i];
 
     if (f->prev != FLOW_NIL)
@@ -120,7 +129,8 @@ static void lru_unlink(flow_table_mt *ft, uint32_t i) {
         ft->lru_tail = f->prev;
 }
 
-static void lru_append(flow_table_mt *ft, uint32_t i) {
+static void lru_append(flow_table_mt *ft, uint32_t i)
+{
     flow_mt *f = &ft->flows[i];
 
     f->prev = ft->lru_tail;
@@ -132,7 +142,8 @@ static void lru_append(flow_table_mt *ft, uint32_t i) {
     ft->lru_tail = i;
 }
 
-static void make_record(const flow_mt *f, flow_end_mt end, flow_record_mt *r) {
+static void make_record(const flow_mt *f, flow_end_mt end, flow_record_mt *r)
+{
     const flow_key_mt *k = &f->key;
     uint64_t gaps = f->pkts[FLOW_FWD] + f->pkts[FLOW_REV];
 
@@ -156,7 +167,8 @@ static void make_record(const flow_mt *f, flow_end_mt end, flow_record_mt *r) {
     r->iat_mean_ns = gaps > 1 ? f->iat_sum_ns / (gaps - 1) : 0;
 }
 
-static void emit(flow_table_mt *ft, const flow_mt *f, flow_end_mt end) {
+static void emit(flow_table_mt *ft, const flow_mt *f, flow_end_mt end)
+{
     flow_record_mt r;
 
     atomic_fetch_add(&ft->counters.exported, 1);
@@ -166,7 +178,8 @@ static void emit(flow_table_mt *ft, const flow_mt *f, flow_end_mt end) {
     ft->emit(&r, ft->ctx);
 }
 
-static void remove_flow(flow_table_mt *ft, uint32_t i, flow_end_mt end) {
+static void remove_flow(flow_table_mt *ft, uint32_t i, flow_end_mt end)
+{
     flow_mt *f = &ft->flows[i];
     uint32_t *pp = &ft->buckets[key_hash(ft, &f->key) & ft->mask];
 
@@ -180,7 +193,8 @@ static void remove_flow(flow_table_mt *ft, uint32_t i, flow_end_mt end) {
     atomic_fetch_sub(&ft->counters.active, 1);
 }
 
-static uint32_t find(flow_table_mt *ft, const flow_key_mt *k, uint32_t bucket) {
+static uint32_t find(flow_table_mt *ft, const flow_key_mt *k, uint32_t bucket)
+{
     uint32_t i = ft->buckets[bucket];
 
     while (i != FLOW_NIL && memcmp(&ft->flows[i].key, k, sizeof *k) != 0)
@@ -189,7 +203,8 @@ static uint32_t find(flow_table_mt *ft, const flow_key_mt *k, uint32_t bucket) {
 }
 
 static uint32_t create(flow_table_mt *ft, const flow_key_mt *k, int src_is_a,
-                       const pkt_info_mt *info) {
+                       const pkt_info_mt *info)
+{
     uint32_t i, bucket;
     flow_mt *f;
 
@@ -218,7 +233,8 @@ static uint32_t create(flow_table_mt *ft, const flow_key_mt *k, int src_is_a,
     return i;
 }
 
-static void reset_stats(flow_mt *f, uint64_t now) {
+static void reset_stats(flow_mt *f, uint64_t now)
+{
     memset(f->pkts, 0, sizeof f->pkts);
     memset(f->bytes, 0, sizeof f->bytes);
     memset(f->tcp_flags, 0, sizeof f->tcp_flags);
@@ -226,7 +242,8 @@ static void reset_stats(flow_mt *f, uint64_t now) {
     f->first_ns = f->last_ns = now;
 }
 
-static void account(flow_mt *f, const pkt_info_mt *info, int dir) {
+static void account(flow_mt *f, const pkt_info_mt *info, int dir)
+{
     uint64_t now = info->ts_ns;
     uint64_t gap = now > f->last_ns ? now - f->last_ns : 0;
 
@@ -256,11 +273,13 @@ static void account(flow_mt *f, const pkt_info_mt *info, int dir) {
     }
 }
 
-static uint64_t timeout_of(const flow_table_mt *ft, const flow_mt *f) {
+static uint64_t timeout_of(const flow_table_mt *ft, const flow_mt *f)
+{
     return f->closed ? FLOW_CLOSE_NS : ft->idle_ns;
 }
 
-void flow_sweep(flow_table_mt *ft, uint64_t now_ns) {
+void flow_sweep(flow_table_mt *ft, uint64_t now_ns)
+{
     uint32_t i = ft->lru_head;
     uint64_t min_to = ft->idle_ns < FLOW_CLOSE_NS ? ft->idle_ns : FLOW_CLOSE_NS;
 
@@ -278,7 +297,8 @@ void flow_sweep(flow_table_mt *ft, uint64_t now_ns) {
     }
 }
 
-void flow_update(flow_table_mt *ft, const pkt_info_mt *info) {
+void flow_update(flow_table_mt *ft, const pkt_info_mt *info)
+{
     flow_key_mt k;
     int src_is_a = make_key(info, &k);
     uint64_t now = info->ts_ns;
@@ -304,12 +324,14 @@ void flow_update(flow_table_mt *ft, const pkt_info_mt *info) {
     account(f, info, src_is_a == f->src_is_a ? FLOW_FWD : FLOW_REV);
 }
 
-void flow_flush(flow_table_mt *ft) {
+void flow_flush(flow_table_mt *ft)
+{
     while (ft->lru_head != FLOW_NIL)
         remove_flow(ft, ft->lru_head, FLOW_END_SHUTDOWN);
 }
 
-void flow_snapshot(flow_table_mt *ft, flow_stats_mt *s) {
+void flow_snapshot(flow_table_mt *ft, flow_stats_mt *s)
+{
     s->created = atomic_load(&ft->counters.created);
     s->exported = atomic_load(&ft->counters.exported);
     s->evicted = atomic_load(&ft->counters.evicted);

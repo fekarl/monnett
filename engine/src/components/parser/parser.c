@@ -7,41 +7,51 @@
 #include "decode.h"
 #include "parser.h"
 
-#define EV_INDENT 19
+#define EV_INDENT 22
 
-static const int col_w[] = {7, 6, 6, 18, 7, 18, 7, 11, 6};
+static const int col_w[] = {8, 7, 7, 27, 8, 27, 8, 12, 8};
 
 static const char *const rc_names[] = {
-    [PRS_OK] = "ok",
+    [PRS_OK]    = "ok",
     [PRS_SHORT] = "short",
-    [PRS_BAD] = "bad",
+    [PRS_BAD]   = "bad",
     [PRS_OTHER] = "other",
 };
 
 static const char *const app_names[] = {
-    [APP_NONE] = "",       [APP_DNS] = "dns", [APP_DHCP] = "dhcp",
-    [APP_DHCP6] = "dhcp6", [APP_TLS] = "tls", [APP_ND] = "nd",
+    [APP_NONE]  = "",
+    [APP_DNS]   = "dns",
+    [APP_DHCP]  = "dhcp",
+    [APP_DHCP6] = "dhcp6",
+    [APP_TLS]   = "tls",
+    [APP_ND]    = "nd",
 };
 
 static const proto_mt app_proto[] = {
-    [APP_DNS] = PROTO_DNS, [APP_DHCP] = PROTO_DHCP, [APP_DHCP6] = PROTO_DHCP6,
-    [APP_TLS] = PROTO_TLS, [APP_ND] = PROTO_ND,
+    [APP_DNS]   = PROTO_DNS,
+    [APP_DHCP]  = PROTO_DHCP,
+    [APP_DHCP6] = PROTO_DHCP6,
+    [APP_TLS]   = PROTO_TLS,
+    [APP_ND]    = PROTO_ND,
 };
 
 static void on_flow(const flow_record_mt *r, void *ctx);
 
-void parser_init(parser_mt *prs, int linktype, int dump, flow_table_mt *flows,
-                 int live) {
+void parser_init(parser_mt *prs, int linktype, int dump,
+                 flow_table_mt *flows, exp_queue_mt *exp, int live)
+{
     memset(prs, 0, sizeof *prs);
     prs->linktype = linktype;
     prs->dump = dump;
     prs->flows = flows;
+    prs->exp = exp;
     prs->live = live;
     if (flows != NULL)
         flow_set_emit(flows, on_flow, prs);
 }
 
-static parse_rc_mt parse_l3(rd_mt *rd, pkt_info_mt *info, event_mt *ev) {
+static parse_rc_mt parse_l3(rd_mt *rd, pkt_info_mt *info, event_mt *ev)
+{
     switch (info->ethertype) {
     case ETYPE_ARP:
         return proto_arp(rd, info, ev);
@@ -54,7 +64,8 @@ static parse_rc_mt parse_l3(rd_mt *rd, pkt_info_mt *info, event_mt *ev) {
     }
 }
 
-static parse_rc_mt parse_l4(rd_mt *rd, pkt_info_mt *info) {
+static parse_rc_mt parse_l4(rd_mt *rd, pkt_info_mt *info)
+{
     if (!(info->layers & (L_IP4 | L_IP6)) || info->is_frag == FRAG_LATER)
         return PRS_OK;
     switch (info->ip_proto) {
@@ -70,7 +81,8 @@ static parse_rc_mt parse_l4(rd_mt *rd, pkt_info_mt *info) {
     }
 }
 
-static parse_rc_mt parse_app(rd_mt *rd, pkt_info_mt *info, event_mt *ev) {
+static parse_rc_mt parse_app(rd_mt *rd, pkt_info_mt *info, event_mt *ev)
+{
     switch (info->app) {
     case APP_DNS:
         return proto_dns(rd, info, ev);
@@ -87,7 +99,8 @@ static parse_rc_mt parse_app(rd_mt *rd, pkt_info_mt *info, event_mt *ev) {
     }
 }
 
-parse_rc_mt parse_packet(parser_mt *prs, const pkt_slot_mt *slot) {
+parse_rc_mt parse_packet(parser_mt *prs, const pkt_slot_mt *slot)
+{
     pkt_info_mt *info = &prs->info;
     parse_rc_mt rc;
     rd_mt rd;
@@ -125,7 +138,8 @@ parse_rc_mt parse_packet(parser_mt *prs, const pkt_slot_mt *slot) {
     return rc;
 }
 
-void parser_account(parser_mt *prs, parse_rc_mt rc) {
+void parser_account(parser_mt *prs, parse_rc_mt rc)
+{
     prs_counters_mt *c = &prs->counters;
 
     atomic_fetch_add(&c->parsed, 1);
@@ -158,12 +172,14 @@ void parser_account(parser_mt *prs, parse_rc_mt rc) {
         atomic_fetch_add(&c->per_proto[app_proto[prs->info.app]], 1);
 }
 
-static int fmt_mac(char *buf, size_t n, const uint8_t *m) {
+static int fmt_mac(char *buf, size_t n, const uint8_t *m)
+{
     return snprintf(buf, n, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2],
                     m[3], m[4], m[5]);
 }
 
-static int fmt_ip(char *buf, size_t n, uint8_t family, const uint8_t *a) {
+static int fmt_ip(char *buf, size_t n, uint8_t family, const uint8_t *a)
+{
     char tmp[INET6_ADDRSTRLEN];
 
     if (family == 6)
@@ -172,22 +188,24 @@ static int fmt_ip(char *buf, size_t n, uint8_t family, const uint8_t *a) {
     return snprintf(buf, n, "%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
 }
 
-static void fmt_addr(char *buf, size_t n, const pkt_info_mt *info, int src) {
+static void fmt_addr(char *buf, size_t n, const pkt_info_mt *info, int src)
+{
     if (info->layers & (L_IP4 | L_IP6))
         fmt_ip(buf, n, info->family, src ? info->src_ip : info->dst_ip);
     else
         fmt_mac(buf, n, src ? info->src_mac : info->dst_mac);
 }
 
-static void fmt_port(char *buf, size_t n, const pkt_info_mt *info, int src) {
+static void fmt_port(char *buf, size_t n, const pkt_info_mt *info, int src)
+{
     if (info->layers & (L_TCP | L_UDP))
-        snprintf(buf, n, "%u",
-                 (unsigned)(src ? info->src_port : info->dst_port));
+        snprintf(buf, n, "%u", (unsigned)(src ? info->src_port : info->dst_port));
     else
         buf[0] = '\0';
 }
 
-static const char *proto_name(const pkt_info_mt *info) {
+static const char *proto_name(const pkt_info_mt *info)
+{
     if (info->layers & L_TCP)
         return "tcp";
     if (info->layers & L_UDP)
@@ -205,7 +223,8 @@ static const char *proto_name(const pkt_info_mt *info) {
     return "eth";
 }
 
-static void fmt_info(char *buf, size_t n, const pkt_info_mt *info) {
+static void fmt_info(char *buf, size_t n, const pkt_info_mt *info)
+{
     static const char names[] = "FSRPAUEC";
     char flags[9];
     int k = 0;
@@ -230,24 +249,26 @@ static void fmt_info(char *buf, size_t n, const pkt_info_mt *info) {
     }
 }
 
-static void col(int c, const char *v) {
+static void col(int c, const char *v)
+{
     int n = printf("%-*s", col_w[c], v);
 
     if (n >= col_w[c])
         putchar(' ');
 }
 
-static void print_header(void) {
-    static const char *const names[] = {"#",      "len",   "proto",
-                                        "source", "sport", "destination",
-                                        "dport",  "info",  "app"};
+static void print_header(void)
+{
+    static const char *const names[] = {"#", "len", "proto", "source", "sport",
+                                        "destination", "dport", "info", "app"};
 
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
         col((int)i, names[i]);
     putchar('\n');
 }
 
-static void on_packet(parser_mt *prs, parse_rc_mt rc) {
+static void on_packet(parser_mt *prs, parse_rc_mt rc)
+{
     const pkt_info_mt *info = &prs->info;
     char seq[24], len[12], src[INET6_ADDRSTRLEN], dst[INET6_ADDRSTRLEN];
     char sp[8], dp[8], inf[32];
@@ -283,7 +304,8 @@ static void on_packet(parser_mt *prs, parse_rc_mt rc) {
     putchar('\n');
 }
 
-static void dump_arp(const ev_arp_mt *a) {
+static void dump_arp(const ev_arp_mt *a)
+{
     char sip[INET6_ADDRSTRLEN], tip[INET6_ADDRSTRLEN], smac[18];
 
     fmt_ip(sip, sizeof sip, 4, a->sender_ip);
@@ -295,37 +317,28 @@ static void dump_arp(const ev_arp_mt *a) {
         printf("%s is-at %s", sip, smac);
     printf("%s%s\n", a->gratuitous ? " grat" : "", a->probe ? " probe" : "");
 }
-static const char *dns_type_name(uint16_t t, char *buf, size_t n) {
+static const char *dns_type_name(uint16_t t, char *buf, size_t n)
+{
     switch (t) {
-    case 1:
-        return "A";
-    case 2:
-        return "NS";
-    case 5:
-        return "CNAME";
-    case 6:
-        return "SOA";
-    case 12:
-        return "PTR";
-    case 15:
-        return "MX";
-    case 16:
-        return "TXT";
-    case 28:
-        return "AAAA";
-    case 33:
-        return "SRV";
-    case 65:
-        return "HTTPS";
-    case 255:
-        return "ANY";
+    case 1:   return "A";
+    case 2:   return "NS";
+    case 5:   return "CNAME";
+    case 6:   return "SOA";
+    case 12:  return "PTR";
+    case 15:  return "MX";
+    case 16:  return "TXT";
+    case 28:  return "AAAA";
+    case 33:  return "SRV";
+    case 65:  return "HTTPS";
+    case 255: return "ANY";
     default:
         snprintf(buf, n, "TYPE%u", (unsigned)t);
         return buf;
     }
 }
 
-static void dump_dns(const ev_dns_mt *d) {
+static void dump_dns(const ev_dns_mt *d)
+{
     char tbuf[16], ip[INET6_ADDRSTRLEN];
 
     printf("%s 0x%04x %s %s", d->qr ? "resp" : "query", (unsigned)d->id,
@@ -339,7 +352,8 @@ static void dump_dns(const ev_dns_mt *d) {
     printf("%s\n", d->trunc ? " trunc" : "");
 }
 
-static void dump_nd(const ev_nd_mt *nd) {
+static void dump_nd(const ev_nd_mt *nd)
+{
     static const char *const names[] = {"rs", "ra", "ns", "na"};
     char ip[INET6_ADDRSTRLEN], mac[18];
 
@@ -362,33 +376,38 @@ static void dump_nd(const ev_nd_mt *nd) {
     putchar('\n');
 }
 
-static const char *dhcp_type_name(const ev_dhcp_mt *d) {
-    static const char *const v4[] = {"?",       "discover", "offer",
-                                     "request", "decline",  "ack",
-                                     "nak",     "release",  "inform"};
-    static const char *const v6[] = {
-        "?",      "solicit", "advertise", "request", "confirm",     "renew",
-        "rebind", "reply",   "release",   "decline", "reconfigure", "info-req"};
+static const char *dhcp_type_name(const ev_dhcp_mt *d)
+{
+    static const char *const v4[] = {"?", "discover", "offer", "request",
+                                     "decline", "ack", "nak", "release",
+                                     "inform"};
+    static const char *const v6[] = {"?", "solicit", "advertise", "request",
+                                     "confirm", "renew", "rebind", "reply",
+                                     "release", "decline", "reconfigure",
+                                     "info-req"};
 
     if (d->version == 4)
         return d->msg_type < sizeof v4 / sizeof v4[0] ? v4[d->msg_type] : "?";
     return d->msg_type < sizeof v6 / sizeof v6[0] ? v6[d->msg_type] : "?";
 }
 
-static int all_zero(const uint8_t *p, size_t n) {
+static int all_zero(const uint8_t *p, size_t n)
+{
     for (size_t i = 0; i < n; i++)
         if (p[i])
             return 0;
     return 1;
 }
 
-static void print_hex(const char *label, const uint8_t *p, uint8_t n) {
+static void print_hex(const char *label, const uint8_t *p, uint8_t n)
+{
     printf(" %s ", label);
     for (uint8_t i = 0; i < n; i++)
         printf("%02x", p[i]);
 }
 
-static void dump_dhcp(const ev_dhcp_mt *d) {
+static void dump_dhcp(const ev_dhcp_mt *d)
+{
     size_t alen = d->version == 4 ? 4 : 16;
     char ip[INET6_ADDRSTRLEN], mac[18];
 
@@ -419,31 +438,29 @@ static void dump_dhcp(const ev_dhcp_mt *d) {
     printf("%s\n", d->trunc ? " trunc" : "");
 }
 
-static int is_grease(uint16_t v) {
+static int is_grease(uint16_t v)
+{
     return (v & 0x0F0F) == 0x0A0A && (v >> 8) == (v & 0xFF);
 }
 
-static const char *tls_version(const ev_tls_mt *t) {
+static const char *tls_version(const ev_tls_mt *t)
+{
     uint16_t best = t->hello_version;
 
     for (uint8_t i = 0; i < t->n_versions; i++)
         if (!is_grease(t->versions[i]) && t->versions[i] > best)
             best = t->versions[i];
     switch (best) {
-    case 0x0304:
-        return "1.3";
-    case 0x0303:
-        return "1.2";
-    case 0x0302:
-        return "1.1";
-    case 0x0301:
-        return "1.0";
-    default:
-        return "?";
+    case 0x0304: return "1.3";
+    case 0x0303: return "1.2";
+    case 0x0302: return "1.1";
+    case 0x0301: return "1.0";
+    default:     return "?";
     }
 }
 
-static void dump_tls(const ev_tls_mt *t) {
+static void dump_tls(const ev_tls_mt *t)
+{
     printf("tls %s v%s", t->sni[0] ? t->sni : "-", tls_version(t));
     for (uint8_t i = 0; i < t->n_alpn; i++)
         printf("%s%s", i == 0 ? " alpn " : ",", t->alpn[i]);
@@ -452,7 +469,8 @@ static void dump_tls(const ev_tls_mt *t) {
     printf("%s\n", t->trunc ? " trunc" : "");
 }
 
-static void on_flow(const flow_record_mt *r, void *ctx) {
+static void on_flow(const flow_record_mt *r, void *ctx)
+{
     static const char *const ends[] = {"idle", "active", "closed", "evict",
                                        "end"};
     static const char letters[] = "FSRPAUEC";
@@ -460,12 +478,21 @@ static void on_flow(const flow_record_mt *r, void *ctx) {
     char src[INET6_ADDRSTRLEN], dst[INET6_ADDRSTRLEN], sp[8], dp[8];
     char tmp[48], flags[2][9];
     uint64_t dur = r->last_ns - r->first_ns;
-    const char *proto = r->proto == IPP_TCP     ? "tcp"
-                        : r->proto == IPP_UDP   ? "udp"
-                        : r->proto == IPP_ICMP  ? "icmp"
+    const char *proto = r->proto == IPP_TCP    ? "tcp"
+                        : r->proto == IPP_UDP  ? "udp"
+                        : r->proto == IPP_ICMP ? "icmp"
                         : r->proto == IPP_ICMP6 ? "icmp6"
                                                 : "ip";
 
+    if (prs->exp != NULL) {
+        exp_msg_mt *m = expq_reserve(prs->exp);
+
+        if (m != NULL) {
+            m->kind = EXP_FLOW;
+            m->u.flow = *r;
+            expq_commit(prs->exp);
+        }
+    }
     if (!prs->dump)
         return;
     fmt_ip(src, sizeof src, r->family, r->src_ip);
@@ -500,7 +527,39 @@ static void on_flow(const flow_record_mt *r, void *ctx) {
            (unsigned long long)(dur / 1000000ull % 1000ull), ends[r->end]);
 }
 
-static void on_event(parser_mt *prs) {
+static void export_event(parser_mt *prs)
+{
+    const pkt_info_mt *info = &prs->info;
+    exp_msg_mt *m;
+    exp_pkt_mt *p;
+
+    if (prs->exp == NULL || (m = expq_reserve(prs->exp)) == NULL)
+        return;
+    m->kind = EXP_EVENT;
+    m->u.event.ev = prs->ev;
+    p = &m->u.event.pkt;
+    memset(p, 0, sizeof *p);
+    if (info->layers & (L_IP4 | L_IP6)) {
+        p->family = info->family;
+        p->ip_proto = info->ip_proto;
+        memcpy(p->src_ip, info->src_ip, sizeof p->src_ip);
+        memcpy(p->dst_ip, info->dst_ip, sizeof p->dst_ip);
+    }
+    if (info->layers & (L_TCP | L_UDP)) {
+        p->has_ports = 1;
+        p->src_port = info->src_port;
+        p->dst_port = info->dst_port;
+    }
+    if (!all_zero(info->src_mac, sizeof info->src_mac)) {
+        p->has_mac = 1;
+        memcpy(p->src_mac, info->src_mac, sizeof p->src_mac);
+    }
+    p->vlan = info->vlan;
+    expq_commit(prs->exp);
+}
+
+static void on_event(parser_mt *prs)
+{
     if (!prs->dump)
         return;
     printf("%*s", EV_INDENT, "");
@@ -526,7 +585,8 @@ static void on_event(parser_mt *prs) {
     }
 }
 
-void parser_snapshot(parser_mt *prs, prs_stats_mt *s) {
+void parser_snapshot(parser_mt *prs, prs_stats_mt *s)
+{
     prs_counters_mt *c = &prs->counters;
 
     s->parsed = atomic_load(&c->parsed);
@@ -539,7 +599,8 @@ void parser_snapshot(parser_mt *prs, prs_stats_mt *s) {
         s->per_proto[i] = atomic_load(&c->per_proto[i]);
 }
 
-static int flow_wants(const parser_mt *prs, parse_rc_mt rc) {
+static int flow_wants(const parser_mt *prs, parse_rc_mt rc)
+{
     const pkt_info_mt *info = &prs->info;
 
     if (!(info->layers & (L_IP4 | L_IP6)) || info->is_frag == FRAG_LATER)
@@ -547,14 +608,16 @@ static int flow_wants(const parser_mt *prs, parse_rc_mt rc) {
     return rc == PRS_OK || rc == PRS_OTHER || info->truncated;
 }
 
-static uint64_t realtime_ns(void) {
+static uint64_t realtime_ns(void)
+{
     struct timespec ts;
 
     clock_gettime(CLOCK_REALTIME, &ts);
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
-static void idle_sweep(parser_mt *prs) {
+static void idle_sweep(parser_mt *prs)
+{
     uint64_t now;
 
     if (prs->flows == NULL || !prs->live)
@@ -564,7 +627,8 @@ static void idle_sweep(parser_mt *prs) {
         flow_sweep(prs->flows, now);
 }
 
-static void parser_loop(parser_thread_args_mt *args) {
+static void parser_loop(parser_thread_args_mt *args)
+{
     parser_mt *prs = args->prs;
 
     if (prs->dump)
@@ -579,8 +643,10 @@ static void parser_loop(parser_thread_args_mt *args) {
             parse_rc_mt rc = parse_packet(prs, slot);
             parser_account(prs, rc);
             on_packet(prs, rc);
-            if (prs->ev.type != EV_NONE)
+            if (prs->ev.type != EV_NONE) {
+                export_event(prs);
                 on_event(prs);
+            }
             if (prs->flows != NULL && flow_wants(prs, rc))
                 flow_update(prs->flows, &prs->info);
             pool_put(args->pool, slot);
@@ -595,7 +661,8 @@ static void parser_loop(parser_thread_args_mt *args) {
         flow_flush(prs->flows);
 }
 
-void *parser_thread(void *arg) {
+void *parser_thread(void *arg)
+{
     parser_thread_args_mt *args = arg;
 
     if (scheduler_set_deadline(args->runtime_ns, args->deadline_ns,

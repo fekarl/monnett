@@ -1,0 +1,13 @@
+{
+    "configurations": [
+        {
+            "name": "monnett",
+            "includePath": ["${workspaceFolder}/engine/include"],
+            "defines": ["_GNU_SOURCE"],
+            "cStandard": "gnu17",
+            "compilerPath": "/usr/bin/gcc",
+            "intelliSenseMode": "linux-gcc-x64"
+        }
+    ],
+    "version": 4
+}

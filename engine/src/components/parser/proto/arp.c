@@ -4,7 +4,8 @@
 
 static const uint8_t zero_ip[4];
 
-parse_rc_mt proto_arp(rd_mt *rd, pkt_info_mt *info, event_mt *ev) {
+parse_rc_mt proto_arp(rd_mt *rd, pkt_info_mt *info, event_mt *ev)
+{
     ev_arp_mt *arp = &ev->u.arp;
     uint16_t htype, ptype, opcode;
     uint8_t hlen, plen;
