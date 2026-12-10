@@ -2,7 +2,7 @@ CC       = gcc
 CSTD     = -std=gnu17
 WARN     = -Wall -Wextra -Wshadow -Wformat=2 -Wstrict-prototypes -Wmissing-prototypes
 CFLAGS   = $(CSTD) $(WARN) -O2 -g -pthread
-CPPFLAGS = -D_GNU_SOURCE -Iinclude -MMD -MP
+CPPFLAGS = -D_GNU_SOURCE -Iinclude -MMD -MP $(DEFINES)
 LDFLAGS  = -pthread
 LDLIBS   = -lpcap -lcap
 
@@ -10,7 +10,7 @@ BUILD = build
 OBJ_D = $(BUILD)/obj
 BIN   = $(BUILD)/monnett
 
-COMPONENTS = capturer parser flow
+COMPONENTS = capturer parser flow exporter
 
 SRCS = src/main.c \
        $(sort $(wildcard src/common/*.c)) \

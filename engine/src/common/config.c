@@ -26,6 +26,9 @@ typedef enum key_id {
     KEY_FLOW_SLOTS,
     KEY_FLOW_IDLE_S,
     KEY_FLOW_ACTIVE_S,
+    KEY_EXPORT_SLOTS,
+    KEY_EXP_BATCH,
+    KEY_SOCKET,
     KEY_COUNT
 } key_id_mt;
 
@@ -44,13 +47,24 @@ static const char *const key_names[KEY_COUNT] = {
     [KEY_FLOW_SLOTS] = "flow_slots",
     [KEY_FLOW_IDLE_S] = "flow_idle_s",
     [KEY_FLOW_ACTIVE_S] = "flow_active_s",
+    [KEY_EXPORT_SLOTS] = "export_slots",
+    [KEY_EXP_BATCH] = "exp_batch",
+    [KEY_SOCKET] = "socket",
 };
+
+typedef enum section {
+    SEC_NONE,
+    SEC_ENGINE,
+    SEC_COMMON,
+    SEC_OTHER,
+} section_mt;
 
 typedef struct parser {
     const char *path;
     int line;
-    int in_engine;
+    section_mt section;
     int seen_engine;
+    int seen_common;
     int seen[KEY_COUNT];
     error_info_mt *einf;
 } parser_mt;
@@ -71,6 +85,9 @@ void config_defaults(engine_config_mt *cfg) {
     cfg->flow_slots = DEF_FLOW_SLOTS;
     cfg->flow_idle_s = DEF_FLOW_IDLE_S;
     cfg->flow_active_s = DEF_FLOW_ACTIVE_S;
+    snprintf(cfg->socket, sizeof cfg->socket, "%s", DEF_SOCKET);
+    cfg->export_slots = DEF_EXPORT_SLOTS;
+    cfg->exp_batch = DEF_EXP_BATCH;
 }
 
 error_code_mt config_check_perms(const char *path, error_info_mt *einf) {
@@ -118,8 +135,10 @@ static int is_key_char(char ch) {
            (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
 }
 
-static int find_key(const char *name) {
-    for (int i = 0; i < KEY_COUNT; i++)
+static int find_key(const char *name, section_mt section) {
+    if (section == SEC_COMMON)
+        return strcmp(name, key_names[KEY_SOCKET]) == 0 ? KEY_SOCKET : -1;
+    for (int i = 0; i < KEY_SOCKET; i++)
         if (strcmp(key_names[i], name) == 0)
             return i;
     return -1;
@@ -200,12 +219,15 @@ static error_code_mt set_value(parser_mt *prs, engine_config_mt *cfg, int key,
     unsigned long long num = 0;
     const char *name = key_names[key];
 
-    if (key == KEY_SOURCE || key == KEY_FILTER) {
+    if (key == KEY_SOURCE || key == KEY_FILTER || key == KEY_SOCKET) {
         if (!quoted)
             return key_fail(prs, "expected a \"string\" for", name);
-        char *dst = key == KEY_SOURCE ? cfg->source : cfg->filter;
-        size_t size =
-            key == KEY_SOURCE ? sizeof cfg->source : sizeof cfg->filter;
+        char *dst = key == KEY_SOURCE   ? cfg->source
+                    : key == KEY_FILTER ? cfg->filter
+                                        : cfg->socket;
+        size_t size = key == KEY_SOURCE   ? sizeof cfg->source
+                      : key == KEY_FILTER ? sizeof cfg->filter
+                                          : sizeof cfg->socket;
 
         if (strlen(text) >= size)
             return key_fail(prs, "value too long for", name);
@@ -263,6 +285,12 @@ static error_code_mt set_value(parser_mt *prs, engine_config_mt *cfg, int key,
     case KEY_FLOW_ACTIVE_S:
         cfg->flow_active_s = (uint32_t)num;
         break;
+    case KEY_EXPORT_SLOTS:
+        cfg->export_slots = (uint32_t)num;
+        break;
+    case KEY_EXP_BATCH:
+        cfg->exp_batch = (uint32_t)num;
+        break;
     default:
         break;
     }
@@ -285,11 +313,18 @@ static error_code_mt parse_section(parser_mt *prs, char *str) {
     while (tail > name && (tail[-1] == ' ' || tail[-1] == '\t'))
         *--tail = '\0';
 
-    prs->in_engine = (strcmp(name, "engine") == 0);
-    if (prs->in_engine) {
+    if (strcmp(name, "engine") == 0) {
         if (prs->seen_engine)
             return parse_fail(prs, "[engine] appears twice");
         prs->seen_engine = 1;
+        prs->section = SEC_ENGINE;
+    } else if (strcmp(name, "common") == 0) {
+        if (prs->seen_common)
+            return parse_fail(prs, "[common] appears twice");
+        prs->seen_common = 1;
+        prs->section = SEC_COMMON;
+    } else {
+        prs->section = SEC_OTHER;
     }
     return ERR_OK;
 }
@@ -311,6 +346,10 @@ static error_code_mt parse_key_value(parser_mt *prs, engine_config_mt *cfg,
     if (len == 0)
         return parse_fail(prs, "expected a key");
 
+    int key = find_key(name, prs->section);
+    if (key < 0 && prs->section == SEC_COMMON)
+        return ERR_OK;
+
     str = skip_space(str);
     if (*str != '=')
         return key_fail(prs, "expected '=' after", name);
@@ -328,7 +367,6 @@ static error_code_mt parse_key_value(parser_mt *prs, engine_config_mt *cfg,
     if (*str != '\0' && *str != '#')
         return key_fail(prs, "unexpected text after the value of", name);
 
-    int key = find_key(name);
     if (key < 0)
         return key_fail(prs, "unknown key", name);
     if (prs->seen[key])
@@ -346,7 +384,7 @@ static error_code_mt parse_line(parser_mt *prs, engine_config_mt *cfg,
         return ERR_OK;
     if (*str == '[')
         return parse_section(prs, str);
-    if (!prs->in_engine)
+    if (prs->section != SEC_ENGINE && prs->section != SEC_COMMON)
         return ERR_OK;
     return parse_key_value(prs, cfg, str);
 }
@@ -416,6 +454,8 @@ error_code_mt config_apply_args(engine_config_mt *cfg, const cli_opts_mt *opts,
         cfg->dump = 1;
     if (opts->stats)
         cfg->stats = 1;
+    if (opts->wait)
+        cfg->wait = 1;
     return ERR_OK;
 }
 
@@ -476,6 +516,16 @@ error_code_mt config_validate(engine_config_mt *cfg, error_info_mt *einf) {
                           "need cap_runtime_us + prs_runtime_us <= "
                           "cap_period_us");
 
+    if (cfg->export_slots < EXPORT_SLOTS_MIN ||
+        cfg->export_slots > EXPORT_SLOTS_MAX)
+        return range_fail(einf, "export_slots", EXPORT_SLOTS_MIN,
+                          EXPORT_SLOTS_MAX);
+    if (cfg->exp_batch < 1 || cfg->exp_batch > cfg->export_slots)
+        return range_fail(einf, "exp_batch", 1, cfg->export_slots);
+    if (cfg->socket[0] != '/')
+        return error_fail(einf, ERR_CONFIG, "socket",
+                          "must be an absolute path");
+
     if (cfg->flow_slots < FLOW_SLOTS_MIN || cfg->flow_slots > FLOW_SLOTS_MAX)
         return range_fail(einf, "flow_slots", FLOW_SLOTS_MIN, FLOW_SLOTS_MAX);
     if (cfg->flow_idle_s < FLOW_IDLE_S_MIN ||
@@ -521,4 +571,7 @@ void config_print(const engine_config_mt *cfg, const char *path) {
     printf("flows:    %u slots, idle %u s, active %u s\n",
            (unsigned)cfg->flow_slots, (unsigned)cfg->flow_idle_s,
            (unsigned)cfg->flow_active_s);
+    printf("export:   %s, %u slots, batch %u, SCHED_BATCH%s\n", cfg->socket,
+           (unsigned)cfg->export_slots, (unsigned)cfg->exp_batch,
+           cfg->wait ? ", wait" : "");
 }

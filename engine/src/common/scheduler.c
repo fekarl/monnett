@@ -1,4 +1,6 @@
 #include <errno.h>
+#include <pthread.h>
+#include <sched.h>
 #include <string.h>
 #include <sys/capability.h>
 #include <sys/syscall.h>
@@ -10,6 +12,10 @@
 
 #ifndef SCHED_DEADLINE
 #define SCHED_DEADLINE 6
+#endif
+
+#ifndef SCHED_BATCH
+#define SCHED_BATCH 3
 #endif
 
 #define DEADLINE_TRIES 3
@@ -83,6 +89,18 @@ error_code_mt scheduler_set_deadline(uint64_t runtime_ns, uint64_t deadline_ns,
     }
     return error_fail(einf, ERR_SCHED_BUSY, "sched_setattr",
                       "not enough CPU bandwidth (EBUSY after 3 tries)");
+}
+
+error_code_mt scheduler_set_batch(error_info_mt *einf) {
+    struct sched_param sp = {.sched_priority = 0};
+    int rc = pthread_setschedparam(pthread_self(), SCHED_BATCH, &sp);
+
+    if (rc != 0) {
+        errno = rc;
+        return error_fail(einf, ERR_SCHED_PERM, "pthread_setschedparam",
+                          strerror(rc));
+    }
+    return ERR_OK;
 }
 
 error_code_mt scheduler_drop_caps(error_info_mt *einf) {

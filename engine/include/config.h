@@ -4,12 +4,15 @@
 #include "errors.h"
 #include <stdint.h>
 
+#ifndef DEFAULT_CONFIG
 #define DEFAULT_CONFIG "configs/default.toml"
+#endif
 
 #define CFG_SOURCE_MAX 256
 #define CFG_FILTER_MAX 1024
+#define CFG_SOCKET_MAX 108
 
-#define DEF_SOURCE "enp0s3"
+#define DEF_SOURCE "enp34s0"
 #define DEF_FILTER ""
 #define DEF_PROMISC 1
 #define DEF_TIMEOUT_MS 100
@@ -27,6 +30,10 @@
 #define DEF_FLOW_IDLE_S 60
 #define DEF_FLOW_ACTIVE_S 300
 
+#define DEF_SOCKET "/run/monnett.sock"
+#define DEF_EXPORT_SLOTS 4096
+#define DEF_EXP_BATCH 256
+
 #define POOL_SLOTS_MIN 1024
 #define POOL_SLOTS_MAX 65536
 #define BUFFER_MB_MIN 1
@@ -40,6 +47,8 @@
 #define FLOW_IDLE_S_MIN 1
 #define FLOW_IDLE_S_MAX 3600
 #define FLOW_ACTIVE_S_MAX 86400
+#define EXPORT_SLOTS_MIN 256
+#define EXPORT_SLOTS_MAX 65536
 
 typedef struct cli_opts {
     const char *config;
@@ -47,6 +56,7 @@ typedef struct cli_opts {
     const char *filter;
     int dump;
     int stats;
+    int wait;
     int help;
 } cli_opts_mt;
 
@@ -66,8 +76,12 @@ typedef struct engine_config {
     uint32_t flow_slots;
     uint32_t flow_idle_s;
     uint32_t flow_active_s;
+    char socket[CFG_SOCKET_MAX];
+    uint32_t export_slots;
+    uint32_t exp_batch;
     int dump;
     int stats;
+    int wait;
     int file_loaded;
 } engine_config_mt;
 

@@ -2,7 +2,7 @@
 socket = "/run/monnett.sock"
 
 [engine]
-source = "enp0s3"
+source = "enp34s0"
 filter = ""
 promisc = true
 timeout_ms = 100
@@ -11,5 +11,12 @@ pool_slots = 8192
 cap_runtime_us = 200
 cap_deadline_us = 1000
 cap_period_us = 1000
+prs_runtime_us = 300
+prs_batch = 256
+flow_slots = 65536
+flow_idle_s = 60
+flow_active_s = 300
+export_slots = 4096
+exp_batch = 256
 
 [analyzer]

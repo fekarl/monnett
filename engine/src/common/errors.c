@@ -18,6 +18,7 @@ static const char *const error_names[] = {
     [ERR_CAPS] = "capabilities",
     [ERR_THREAD] = "thread",
     [ERR_CAPTURE] = "capture",
+    [ERR_SOCKET] = "socket",
 };
 
 #define N_ERROR_NAMES (sizeof error_names / sizeof error_names[0])
