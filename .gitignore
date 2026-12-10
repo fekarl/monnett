@@ -8,3 +8,4 @@ logs/
 tests/
 notes/
 tools/
+.vscode/
