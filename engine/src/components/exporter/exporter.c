@@ -13,16 +13,14 @@
 
 #include "exporter.h"
 
-static uint64_t clock_ns(clockid_t id)
-{
+static uint64_t clock_ns(clockid_t id) {
     struct timespec ts;
 
     clock_gettime(id, &ts);
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
-static int make_addr(struct sockaddr_un *sa, const char *path)
-{
+static int make_addr(struct sockaddr_un *sa, const char *path) {
     memset(sa, 0, sizeof *sa);
     sa->sun_family = AF_UNIX;
     if (strlen(path) >= sizeof sa->sun_path)
@@ -32,15 +30,14 @@ static int make_addr(struct sockaddr_un *sa, const char *path)
 }
 
 static error_code_mt clear_stale(const struct sockaddr_un *sa,
-                                 error_info_mt *einf)
-{
+                                 error_info_mt *einf) {
     struct stat st;
     int fd, rc;
 
     if (lstat(sa->sun_path, &st) != 0)
-        return errno == ENOENT
-                   ? ERR_OK
-                   : error_fail(einf, ERR_SOCKET, sa->sun_path, strerror(errno));
+        return errno == ENOENT ? ERR_OK
+                               : error_fail(einf, ERR_SOCKET, sa->sun_path,
+                                            strerror(errno));
     if (!S_ISSOCK(st.st_mode))
         return error_fail(einf, ERR_SOCKET, sa->sun_path,
                           "exists and is not a socket");
@@ -58,8 +55,7 @@ static error_code_mt clear_stale(const struct sockaddr_un *sa,
     return ERR_OK;
 }
 
-static void give_to_sudo_user(const char *path)
-{
+static void give_to_sudo_user(const char *path) {
     const char *uid = getenv("SUDO_UID");
     const char *gid = getenv("SUDO_GID");
     char *end;
@@ -79,8 +75,7 @@ static void give_to_sudo_user(const char *path)
 }
 
 error_code_mt exp_open(exporter_mt *exp, const char *path, uint32_t slots,
-                       error_info_mt *einf)
-{
+                       error_info_mt *einf) {
     struct sockaddr_un sa;
     error_code_mt rc;
     mode_t old;
@@ -129,8 +124,7 @@ error_code_mt exp_open(exporter_mt *exp, const char *path, uint32_t slots,
     return ERR_OK;
 }
 
-static void drop_client(exporter_mt *exp)
-{
+static void drop_client(exporter_mt *exp) {
     if (exp->client_fd >= 0)
         close(exp->client_fd);
     exp->client_fd = -1;
@@ -138,15 +132,13 @@ static void drop_client(exporter_mt *exp)
     exp->out_off = 0;
 }
 
-static int peer_gone(int fd)
-{
+static int peer_gone(int fd) {
     char c;
 
     return recv(fd, &c, 1, MSG_PEEK | MSG_DONTWAIT) == 0;
 }
 
-static void take_client(exporter_mt *exp, int fd)
-{
+static void take_client(exporter_mt *exp, int fd) {
     if (peer_gone(fd)) {
         close(fd);
         return;
@@ -163,8 +155,7 @@ static void take_client(exporter_mt *exp, int fd)
     atomic_fetch_add(&exp->counters.clients, 1);
 }
 
-static void accept_clients(exporter_mt *exp)
-{
+static void accept_clients(exporter_mt *exp) {
     int fd;
 
     if (exp->listen_fd < 0)
@@ -174,8 +165,7 @@ static void accept_clients(exporter_mt *exp)
         take_client(exp, fd);
 }
 
-int exp_wait_client(exporter_mt *exp, int timeout_ms)
-{
+int exp_wait_client(exporter_mt *exp, int timeout_ms) {
     struct pollfd p = {.fd = exp->listen_fd, .events = POLLIN};
     int rc;
 
@@ -189,12 +179,11 @@ int exp_wait_client(exporter_mt *exp, int timeout_ms)
     return exp->client_fd >= 0;
 }
 
-static void flush_out(exporter_mt *exp)
-{
+static void flush_out(exporter_mt *exp) {
     while (exp->client_fd >= 0 && exp->out_off < exp->out_len) {
-        ssize_t n = send(exp->client_fd, exp->out + exp->out_off,
-                         exp->out_len - exp->out_off,
-                         MSG_NOSIGNAL | MSG_DONTWAIT);
+        ssize_t n =
+            send(exp->client_fd, exp->out + exp->out_off,
+                 exp->out_len - exp->out_off, MSG_NOSIGNAL | MSG_DONTWAIT);
         if (n > 0) {
             exp->out_off += (size_t)n;
         } else if (n < 0 && errno == EINTR) {
@@ -210,16 +199,14 @@ static void flush_out(exporter_mt *exp)
     exp->out_off = 0;
 }
 
-static void append_line(exporter_mt *exp, size_t n)
-{
+static void append_line(exporter_mt *exp, size_t n) {
     if (exp->client_fd < 0 || n == 0) {
         atomic_fetch_add(&exp->counters.unsent, 1);
         return;
     }
     exp->line[n++] = '\n';
     if (EXP_OUT_SIZE - exp->out_len < n && exp->out_off > 0) {
-        memmove(exp->out, exp->out + exp->out_off,
-                exp->out_len - exp->out_off);
+        memmove(exp->out, exp->out + exp->out_off, exp->out_len - exp->out_off);
         exp->out_len -= exp->out_off;
         exp->out_off = 0;
     }
@@ -232,8 +219,7 @@ static void append_line(exporter_mt *exp, size_t n)
     atomic_fetch_add(&exp->counters.sent, 1);
 }
 
-static void send_msg(exporter_mt *exp, const exp_msg_mt *m)
-{
+static void send_msg(exporter_mt *exp, const exp_msg_mt *m) {
     jw_mt w;
 
     if (exp->client_fd < 0) {
@@ -245,16 +231,14 @@ static void send_msg(exporter_mt *exp, const exp_msg_mt *m)
 }
 
 void exp_snapshot(exporter_mt *exp, uint64_t *sent, uint64_t *q_drop,
-                  uint64_t *unsent, uint64_t *clients)
-{
+                  uint64_t *unsent, uint64_t *clients) {
     *sent = atomic_load(&exp->counters.sent);
     *q_drop = atomic_load(&exp->queue.drops);
     *unsent = atomic_load(&exp->counters.unsent);
     *clients = atomic_load(&exp->counters.clients);
 }
 
-static void send_stats(exporter_thread_args_mt *args)
-{
+static void send_stats(exporter_thread_args_mt *args) {
     exporter_mt *exp = args->exp;
     exp_stats_mt s;
     jw_mt w;
@@ -269,8 +253,7 @@ static void send_stats(exporter_thread_args_mt *args)
     append_line(exp, exp_format_stats(&w, clock_ns(CLOCK_REALTIME), &s));
 }
 
-static void final_flush(exporter_mt *exp)
-{
+static void final_flush(exporter_mt *exp) {
     uint64_t end = clock_ns(CLOCK_MONOTONIC) + EXP_FLUSH_MS * 1000000ull;
 
     flush_out(exp);
@@ -287,8 +270,7 @@ static void final_flush(exporter_mt *exp)
     }
 }
 
-static void idle_wait(exporter_mt *exp)
-{
+static void idle_wait(exporter_mt *exp) {
     struct pollfd p[2];
     nfds_t n = 0;
 
@@ -299,8 +281,7 @@ static void idle_wait(exporter_mt *exp)
     (void)poll(p, n, EXP_IDLE_MS);
 }
 
-static void exporter_loop(exporter_thread_args_mt *args)
-{
+static void exporter_loop(exporter_thread_args_mt *args) {
     exporter_mt *exp = args->exp;
     uint64_t next_stats = clock_ns(CLOCK_MONOTONIC) + EXP_STATS_NS;
 
@@ -331,8 +312,7 @@ static void exporter_loop(exporter_thread_args_mt *args)
     drop_client(exp);
 }
 
-void *exporter_thread(void *arg)
-{
+void *exporter_thread(void *arg) {
     exporter_thread_args_mt *args = arg;
 
     if (scheduler_set_batch(&args->einf) != ERR_OK ||
@@ -349,8 +329,7 @@ void *exporter_thread(void *arg)
     return NULL;
 }
 
-void exp_close(exporter_mt *exp)
-{
+void exp_close(exporter_mt *exp) {
     if (exp->client_fd >= 0)
         close(exp->client_fd);
     exp->client_fd = -1;

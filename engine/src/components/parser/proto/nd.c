@@ -2,8 +2,7 @@
 
 #include "decode.h"
 
-static parse_rc_mt nd_fixed(rd_mt *rd, ev_nd_mt *nd)
-{
+static parse_rc_mt nd_fixed(rd_mt *rd, ev_nd_mt *nd) {
     uint8_t b0;
 
     switch (nd->type) {
@@ -16,7 +15,7 @@ static parse_rc_mt nd_fixed(rd_mt *rd, ev_nd_mt *nd)
         return PRS_OK;
     case ND_NS:
         return rd_skip(rd, 4) || rd_bytes(rd, nd->target, 16) ? PRS_SHORT
-                                                               : PRS_OK;
+                                                              : PRS_OK;
     default:
         if (rd_u8(rd, &b0) || rd_skip(rd, 3) || rd_bytes(rd, nd->target, 16))
             return PRS_SHORT;
@@ -25,8 +24,7 @@ static parse_rc_mt nd_fixed(rd_mt *rd, ev_nd_mt *nd)
     }
 }
 
-static parse_rc_mt nd_options(rd_mt *rd, ev_nd_mt *nd)
-{
+static parse_rc_mt nd_options(rd_mt *rd, ev_nd_mt *nd) {
     uint8_t want = nd->type == ND_NA ? ND_OPT_TLLA : ND_OPT_SLLA;
 
     while (rd_remaining(rd) > 0) {
@@ -46,8 +44,7 @@ static parse_rc_mt nd_options(rd_mt *rd, ev_nd_mt *nd)
     return PRS_OK;
 }
 
-parse_rc_mt proto_nd(rd_mt *rd, const pkt_info_mt *info, event_mt *ev)
-{
+parse_rc_mt proto_nd(rd_mt *rd, const pkt_info_mt *info, event_mt *ev) {
     ev_nd_mt *nd = &ev->u.nd;
     parse_rc_mt rc;
 

@@ -2,15 +2,13 @@
 
 #include "decode.h"
 
-static char name_char(uint8_t c)
-{
+static char name_char(uint8_t c) {
     if (c <= 0x20 || c >= 0x7F || c == '.')
         return '?';
     return (char)c;
 }
 
-static parse_rc_mt dns_name(rd_mt *rd, char *out)
-{
+static parse_rc_mt dns_name(rd_mt *rd, char *out) {
     rd_mt cur = *rd;
     uint32_t n = 0, start = rd->off, jumps = 0;
     int jumped = 0;
@@ -61,8 +59,7 @@ static parse_rc_mt dns_name(rd_mt *rd, char *out)
     return PRS_OK;
 }
 
-static parse_rc_mt dns_question(rd_mt *rd, ev_dns_mt *dns, int keep)
-{
+static parse_rc_mt dns_question(rd_mt *rd, ev_dns_mt *dns, int keep) {
     char name[DNS_NAME_MAX];
     uint16_t qtype, qclass;
     parse_rc_mt rc;
@@ -80,8 +77,7 @@ static parse_rc_mt dns_question(rd_mt *rd, ev_dns_mt *dns, int keep)
 }
 
 static void dns_keep_addr(ev_dns_mt *dns, uint8_t family, const uint8_t *a,
-                          uint32_t n, uint32_t ttl)
-{
+                          uint32_t n, uint32_t ttl) {
     dns_addr_mt *d;
 
     if (dns->naddrs == DNS_ADDRS_MAX) {
@@ -94,8 +90,7 @@ static void dns_keep_addr(ev_dns_mt *dns, uint8_t family, const uint8_t *a,
     d->ttl = ttl;
 }
 
-static parse_rc_mt dns_answer(rd_mt *rd, ev_dns_mt *dns)
-{
+static parse_rc_mt dns_answer(rd_mt *rd, ev_dns_mt *dns) {
     char name[DNS_NAME_MAX];
     uint16_t type, cls, rdlen;
     uint32_t ttl;
@@ -117,8 +112,7 @@ static parse_rc_mt dns_answer(rd_mt *rd, ev_dns_mt *dns)
     return PRS_OK;
 }
 
-static parse_rc_mt dns_body(rd_mt *rd, ev_dns_mt *dns, uint16_t qdcount)
-{
+static parse_rc_mt dns_body(rd_mt *rd, ev_dns_mt *dns, uint16_t qdcount) {
     parse_rc_mt rc;
 
     for (uint16_t i = 0; i < qdcount; i++)
@@ -130,8 +124,7 @@ static parse_rc_mt dns_body(rd_mt *rd, ev_dns_mt *dns, uint16_t qdcount)
     return PRS_OK;
 }
 
-parse_rc_mt proto_dns(rd_mt *rd, const pkt_info_mt *info, event_mt *ev)
-{
+parse_rc_mt proto_dns(rd_mt *rd, const pkt_info_mt *info, event_mt *ev) {
     ev_dns_mt *dns = &ev->u.dns;
     uint16_t id, flags, qdcount, ancount;
     rd_mt msg;

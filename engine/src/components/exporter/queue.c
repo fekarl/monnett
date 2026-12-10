@@ -4,8 +4,7 @@
 
 #include "exporter.h"
 
-static uint32_t pow2_at_least(uint32_t n)
-{
+static uint32_t pow2_at_least(uint32_t n) {
     uint32_t p = 1;
 
     while (p < n)
@@ -13,8 +12,7 @@ static uint32_t pow2_at_least(uint32_t n)
     return p;
 }
 
-error_code_mt expq_init(exp_queue_mt *q, uint32_t slots, error_info_mt *einf)
-{
+error_code_mt expq_init(exp_queue_mt *q, uint32_t slots, error_info_mt *einf) {
     uint32_t n;
 
     memset(q, 0, sizeof *q);
@@ -31,14 +29,12 @@ error_code_mt expq_init(exp_queue_mt *q, uint32_t slots, error_info_mt *einf)
     return ERR_OK;
 }
 
-void expq_destroy(exp_queue_mt *q)
-{
+void expq_destroy(exp_queue_mt *q) {
     free(q->msgs);
     q->msgs = NULL;
 }
 
-exp_msg_mt *expq_reserve(exp_queue_mt *q)
-{
+exp_msg_mt *expq_reserve(exp_queue_mt *q) {
     uint32_t t = atomic_load_explicit(&q->tail, memory_order_relaxed);
     uint32_t h = atomic_load_explicit(&q->head, memory_order_acquire);
 
@@ -49,15 +45,13 @@ exp_msg_mt *expq_reserve(exp_queue_mt *q)
     return &q->msgs[t & q->mask];
 }
 
-void expq_commit(exp_queue_mt *q)
-{
+void expq_commit(exp_queue_mt *q) {
     uint32_t t = atomic_load_explicit(&q->tail, memory_order_relaxed);
 
     atomic_store_explicit(&q->tail, t + 1, memory_order_release);
 }
 
-exp_msg_mt *expq_peek(exp_queue_mt *q)
-{
+exp_msg_mt *expq_peek(exp_queue_mt *q) {
     uint32_t h = atomic_load_explicit(&q->head, memory_order_relaxed);
     uint32_t t = atomic_load_explicit(&q->tail, memory_order_acquire);
 
@@ -66,15 +60,13 @@ exp_msg_mt *expq_peek(exp_queue_mt *q)
     return &q->msgs[h & q->mask];
 }
 
-void expq_release(exp_queue_mt *q)
-{
+void expq_release(exp_queue_mt *q) {
     uint32_t h = atomic_load_explicit(&q->head, memory_order_relaxed);
 
     atomic_store_explicit(&q->head, h + 1, memory_order_release);
 }
 
-uint32_t expq_count(exp_queue_mt *q)
-{
+uint32_t expq_count(exp_queue_mt *q) {
     uint32_t t = atomic_load_explicit(&q->tail, memory_order_acquire);
     uint32_t h = atomic_load_explicit(&q->head, memory_order_acquire);
 

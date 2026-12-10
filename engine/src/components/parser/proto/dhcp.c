@@ -2,14 +2,12 @@
 
 #include "decode.h"
 
-static char host_char(uint8_t c)
-{
+static char host_char(uint8_t c) {
     return c > 0x20 && c < 0x7F ? (char)c : '?';
 }
 
 static void keep_bytes(uint8_t *dst, uint8_t *dst_len, rd_mt *src,
-                       ev_dhcp_mt *d)
-{
+                       ev_dhcp_mt *d) {
     uint32_t n = rd_remaining(src);
 
     if (n > DHCP_DUID_MAX) {
@@ -20,8 +18,7 @@ static void keep_bytes(uint8_t *dst, uint8_t *dst_len, rd_mt *src,
     *dst_len = (uint8_t)n;
 }
 
-static void keep_host(ev_dhcp_mt *d, rd_mt *src)
-{
+static void keep_host(ev_dhcp_mt *d, rd_mt *src) {
     uint32_t n = 0;
     uint8_t c;
 
@@ -35,8 +32,7 @@ static void keep_host(ev_dhcp_mt *d, rd_mt *src)
     d->hostname[n] = '\0';
 }
 
-static void keep_fqdn(ev_dhcp_mt *d, rd_mt *src)
-{
+static void keep_fqdn(ev_dhcp_mt *d, rd_mt *src) {
     uint32_t n = 0;
     uint8_t len, c;
 
@@ -56,8 +52,7 @@ static void keep_fqdn(ev_dhcp_mt *d, rd_mt *src)
     d->hostname[n] = '\0';
 }
 
-static parse_rc_mt dhcp4_options(rd_mt *rd, ev_dhcp_mt *d)
-{
+static parse_rc_mt dhcp4_options(rd_mt *rd, ev_dhcp_mt *d) {
     for (;;) {
         uint8_t code, len;
         rd_mt opt;
@@ -92,8 +87,7 @@ static parse_rc_mt dhcp4_options(rd_mt *rd, ev_dhcp_mt *d)
     }
 }
 
-parse_rc_mt proto_dhcp(rd_mt *rd, const pkt_info_mt *info, event_mt *ev)
-{
+parse_rc_mt proto_dhcp(rd_mt *rd, const pkt_info_mt *info, event_mt *ev) {
     ev_dhcp_mt *d = &ev->u.dhcp;
     uint8_t op, htype, hlen, chaddr[DHCP_CHADDR], yiaddr[4];
     uint32_t xid, magic;
@@ -124,8 +118,7 @@ parse_rc_mt proto_dhcp(rd_mt *rd, const pkt_info_mt *info, event_mt *ev)
     return rc;
 }
 
-static void dhcp6_ia_na(rd_mt *ia, ev_dhcp_mt *d)
-{
+static void dhcp6_ia_na(rd_mt *ia, ev_dhcp_mt *d) {
     uint8_t *dst = d->msg_type == DHCP6_ADVERTISE || d->msg_type == DHCP6_REPLY
                        ? d->yiaddr
                        : d->requested_ip;
@@ -143,8 +136,7 @@ static void dhcp6_ia_na(rd_mt *ia, ev_dhcp_mt *d)
     }
 }
 
-parse_rc_mt proto_dhcp6(rd_mt *rd, const pkt_info_mt *info, event_mt *ev)
-{
+parse_rc_mt proto_dhcp6(rd_mt *rd, const pkt_info_mt *info, event_mt *ev) {
     ev_dhcp_mt *d = &ev->u.dhcp;
     uint8_t type;
     uint32_t xid;

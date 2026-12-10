@@ -6,33 +6,22 @@
 #include "exporter.h"
 
 static const char *const end_names[] = {
-    [FLOW_END_IDLE]     = "idle",
-    [FLOW_END_ACTIVE]   = "active",
-    [FLOW_END_CLOSED]   = "closed",
-    [FLOW_END_EVICT]    = "evict",
+    [FLOW_END_IDLE] = "idle",     [FLOW_END_ACTIVE] = "active",
+    [FLOW_END_CLOSED] = "closed", [FLOW_END_EVICT] = "evict",
     [FLOW_END_SHUTDOWN] = "end",
 };
 
 static const char *const app_names[] = {
-    [APP_NONE]  = "",
-    [APP_DNS]   = "dns",
-    [APP_DHCP]  = "dhcp",
-    [APP_DHCP6] = "dhcp6",
-    [APP_TLS]   = "tls",
-    [APP_ND]    = "nd",
+    [APP_NONE] = "",       [APP_DNS] = "dns", [APP_DHCP] = "dhcp",
+    [APP_DHCP6] = "dhcp6", [APP_TLS] = "tls", [APP_ND] = "nd",
 };
 
 static const char *const ev_names[] = {
-    [EV_NONE] = "none",
-    [EV_ARP]  = "arp",
-    [EV_ND]   = "nd",
-    [EV_DNS]  = "dns",
-    [EV_DHCP] = "dhcp",
-    [EV_TLS]  = "tls",
+    [EV_NONE] = "none", [EV_ARP] = "arp",   [EV_ND] = "nd",
+    [EV_DNS] = "dns",   [EV_DHCP] = "dhcp", [EV_TLS] = "tls",
 };
 
-void jw_init(jw_mt *w, char *buf, size_t cap)
-{
+void jw_init(jw_mt *w, char *buf, size_t cap) {
     w->buf = buf;
     w->cap = cap;
     w->len = 0;
@@ -42,8 +31,7 @@ void jw_init(jw_mt *w, char *buf, size_t cap)
         buf[0] = '\0';
 }
 
-static void put(jw_mt *w, const char *s, size_t n)
-{
+static void put(jw_mt *w, const char *s, size_t n) {
     if (w->err || n >= w->cap - w->len) {
         w->err = 1;
         return;
@@ -53,14 +41,10 @@ static void put(jw_mt *w, const char *s, size_t n)
     w->buf[w->len] = '\0';
 }
 
-static void putc_(jw_mt *w, char c)
-{
-    put(w, &c, 1);
-}
+static void putc_(jw_mt *w, char c) { put(w, &c, 1); }
 
-__attribute__((format(printf, 2, 3)))
-static void putf(jw_mt *w, const char *fmt, ...)
-{
+__attribute__((format(printf, 2, 3))) static void putf(jw_mt *w,
+                                                       const char *fmt, ...) {
     va_list ap;
     size_t room;
     int n;
@@ -79,28 +63,24 @@ static void putf(jw_mt *w, const char *fmt, ...)
     w->len += (size_t)n;
 }
 
-static void obj_open(jw_mt *w)
-{
+static void obj_open(jw_mt *w) {
     putc_(w, '{');
     w->first = 1;
 }
 
-static void obj_close(jw_mt *w)
-{
+static void obj_close(jw_mt *w) {
     putc_(w, '}');
     w->first = 0;
 }
 
-static void key(jw_mt *w, const char *name)
-{
+static void key(jw_mt *w, const char *name) {
     if (!w->first)
         putc_(w, ',');
     w->first = 0;
     putf(w, "\"%s\":", name);
 }
 
-static void str_val(jw_mt *w, const char *s)
-{
+static void str_val(jw_mt *w, const char *s) {
     putc_(w, '"');
     for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
         if (*p == '"' || *p == '\\') {
@@ -115,33 +95,28 @@ static void str_val(jw_mt *w, const char *s)
     putc_(w, '"');
 }
 
-static void k_str(jw_mt *w, const char *name, const char *s)
-{
+static void k_str(jw_mt *w, const char *name, const char *s) {
     key(w, name);
     str_val(w, s);
 }
 
-static void k_uint(jw_mt *w, const char *name, uint64_t v)
-{
+static void k_uint(jw_mt *w, const char *name, uint64_t v) {
     key(w, name);
     putf(w, "%llu", (unsigned long long)v);
 }
 
-static void k_bool(jw_mt *w, const char *name, int v)
-{
+static void k_bool(jw_mt *w, const char *name, int v) {
     key(w, name);
     put(w, v ? "true" : "false", v ? 4 : 5);
 }
 
-static void k_secs(jw_mt *w, const char *name, uint64_t ns)
-{
+static void k_secs(jw_mt *w, const char *name, uint64_t ns) {
     key(w, name);
     putf(w, "%llu.%06llu", (unsigned long long)(ns / 1000000000ull),
          (unsigned long long)(ns % 1000000000ull / 1000ull));
 }
 
-static void ip_val(jw_mt *w, uint8_t family, const uint8_t *a)
-{
+static void ip_val(jw_mt *w, uint8_t family, const uint8_t *a) {
     char tmp[INET6_ADDRSTRLEN];
 
     if (family == 6 && inet_ntop(AF_INET6, a, tmp, sizeof tmp) != NULL)
@@ -150,21 +125,18 @@ static void ip_val(jw_mt *w, uint8_t family, const uint8_t *a)
         putf(w, "\"%u.%u.%u.%u\"", a[0], a[1], a[2], a[3]);
 }
 
-static void k_ip(jw_mt *w, const char *name, uint8_t family, const uint8_t *a)
-{
+static void k_ip(jw_mt *w, const char *name, uint8_t family, const uint8_t *a) {
     key(w, name);
     ip_val(w, family, a);
 }
 
-static void k_mac(jw_mt *w, const char *name, const uint8_t *m)
-{
+static void k_mac(jw_mt *w, const char *name, const uint8_t *m) {
     key(w, name);
     putf(w, "\"%02x:%02x:%02x:%02x:%02x:%02x\"", m[0], m[1], m[2], m[3], m[4],
          m[5]);
 }
 
-static void k_hex(jw_mt *w, const char *name, const uint8_t *p, size_t n)
-{
+static void k_hex(jw_mt *w, const char *name, const uint8_t *p, size_t n) {
     key(w, name);
     putc_(w, '"');
     for (size_t i = 0; i < n; i++)
@@ -172,8 +144,7 @@ static void k_hex(jw_mt *w, const char *name, const uint8_t *p, size_t n)
     putc_(w, '"');
 }
 
-static void k_u16s(jw_mt *w, const char *name, const uint16_t *v, size_t n)
-{
+static void k_u16s(jw_mt *w, const char *name, const uint16_t *v, size_t n) {
     key(w, name);
     putc_(w, '[');
     for (size_t i = 0; i < n; i++)
@@ -181,8 +152,7 @@ static void k_u16s(jw_mt *w, const char *name, const uint16_t *v, size_t n)
     putc_(w, ']');
 }
 
-static void k_u8s(jw_mt *w, const char *name, const uint8_t *v, size_t n)
-{
+static void k_u8s(jw_mt *w, const char *name, const uint8_t *v, size_t n) {
     key(w, name);
     putc_(w, '[');
     for (size_t i = 0; i < n; i++)
@@ -190,33 +160,28 @@ static void k_u8s(jw_mt *w, const char *name, const uint8_t *v, size_t n)
     putc_(w, ']');
 }
 
-static void k_pair(jw_mt *w, const char *name, uint64_t a, uint64_t b)
-{
+static void k_pair(jw_mt *w, const char *name, uint64_t a, uint64_t b) {
     key(w, name);
     putf(w, "[%llu,%llu]", (unsigned long long)a, (unsigned long long)b);
 }
 
-static int all_zero(const uint8_t *p, size_t n)
-{
+static int all_zero(const uint8_t *p, size_t n) {
     for (size_t i = 0; i < n; i++)
         if (p[i])
             return 0;
     return 1;
 }
 
-static size_t done(jw_mt *w)
-{
-    return w->err ? 0 : w->len;
-}
+static size_t done(jw_mt *w) { return w->err ? 0 : w->len; }
 
-size_t exp_format_flow(jw_mt *w, const flow_record_mt *r)
-{
+size_t exp_format_flow(jw_mt *w, const flow_record_mt *r) {
     obj_open(w);
     k_str(w, "type", "flow");
     k_secs(w, "start", r->first_ns);
     k_secs(w, "end", r->last_ns);
-    k_str(w, "reason", r->end < sizeof end_names / sizeof end_names[0]
-                           ? end_names[r->end] : "?");
+    k_str(w, "reason",
+          r->end < sizeof end_names / sizeof end_names[0] ? end_names[r->end]
+                                                          : "?");
     k_uint(w, "proto", r->proto);
     if (r->app != APP_NONE && r->app < sizeof app_names / sizeof app_names[0])
         k_str(w, "app", app_names[r->app]);
@@ -235,8 +200,7 @@ size_t exp_format_flow(jw_mt *w, const flow_record_mt *r)
     return done(w);
 }
 
-static void ev_arp(jw_mt *w, const ev_arp_mt *a)
-{
+static void ev_arp(jw_mt *w, const ev_arp_mt *a) {
     k_uint(w, "op", a->opcode);
     k_mac(w, "sender_mac", a->sender_mac);
     k_ip(w, "sender_ip", 4, a->sender_ip);
@@ -246,8 +210,7 @@ static void ev_arp(jw_mt *w, const ev_arp_mt *a)
     k_bool(w, "probe", a->probe);
 }
 
-static void ev_nd(jw_mt *w, const ev_nd_mt *nd)
-{
+static void ev_nd(jw_mt *w, const ev_nd_mt *nd) {
     k_uint(w, "nd", nd->type);
     if (nd->type == ND_NS || nd->type == ND_NA)
         k_ip(w, "target", 6, nd->target);
@@ -256,8 +219,7 @@ static void ev_nd(jw_mt *w, const ev_nd_mt *nd)
     k_uint(w, "flags", nd->flags);
 }
 
-static void ev_dns(jw_mt *w, const ev_dns_mt *d)
-{
+static void ev_dns(jw_mt *w, const ev_dns_mt *d) {
     char qname[DNS_NAME_MAX];
 
     k_uint(w, "id", d->id);
@@ -284,8 +246,7 @@ static void ev_dns(jw_mt *w, const ev_dns_mt *d)
     k_bool(w, "trunc", d->trunc);
 }
 
-static void ev_dhcp(jw_mt *w, const ev_dhcp_mt *d)
-{
+static void ev_dhcp(jw_mt *w, const ev_dhcp_mt *d) {
     size_t alen = d->version == 4 ? 4 : 16;
     char host[DHCP_HOST_MAX];
 
@@ -317,8 +278,7 @@ static void ev_dhcp(jw_mt *w, const ev_dhcp_mt *d)
 
 #define CLAMP(n, max) ((n) < (max) ? (n) : (max))
 
-static void ev_tls(jw_mt *w, const ev_tls_mt *t)
-{
+static void ev_tls(jw_mt *w, const ev_tls_mt *t) {
     char sni[TLS_SNI_MAX];
 
     k_uint(w, "rec_ver", t->record_version);
@@ -348,8 +308,7 @@ static void ev_tls(jw_mt *w, const ev_tls_mt *t)
     k_bool(w, "trunc", t->trunc);
 }
 
-size_t exp_format_event(jw_mt *w, const event_mt *ev, const exp_pkt_mt *pkt)
-{
+size_t exp_format_event(jw_mt *w, const event_mt *ev, const exp_pkt_mt *pkt) {
     if (ev->type <= EV_NONE || ev->type > EV_TLS)
         return 0;
     obj_open(w);
@@ -392,8 +351,7 @@ size_t exp_format_event(jw_mt *w, const event_mt *ev, const exp_pkt_mt *pkt)
     return done(w);
 }
 
-size_t exp_format_stats(jw_mt *w, uint64_t now_ns, const exp_stats_mt *s)
-{
+size_t exp_format_stats(jw_mt *w, uint64_t now_ns, const exp_stats_mt *s) {
     obj_open(w);
     k_str(w, "type", "stats");
     k_secs(w, "t", now_ns);
@@ -421,8 +379,7 @@ size_t exp_format_stats(jw_mt *w, uint64_t now_ns, const exp_stats_mt *s)
     return done(w);
 }
 
-size_t exp_format(jw_mt *w, const exp_msg_mt *m)
-{
+size_t exp_format(jw_mt *w, const exp_msg_mt *m) {
     if (m->kind == EXP_FLOW)
         return exp_format_flow(w, &m->u.flow);
     if (m->kind == EXP_EVENT)

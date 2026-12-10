@@ -1,7 +1,6 @@
 #include "decode.h"
 
-parse_rc_mt proto_tcp(rd_mt *rd, pkt_info_mt *info)
-{
+parse_rc_mt proto_tcp(rd_mt *rd, pkt_info_mt *info) {
     uint16_t sport, dport;
     uint8_t b12, flags;
     uint32_t hlen;
@@ -25,8 +24,7 @@ parse_rc_mt proto_tcp(rd_mt *rd, pkt_info_mt *info)
     return PRS_OK;
 }
 
-parse_rc_mt proto_udp(rd_mt *rd, pkt_info_mt *info)
-{
+parse_rc_mt proto_udp(rd_mt *rd, pkt_info_mt *info) {
     uint16_t sport, dport, len;
 
     if (rd_be16(rd, &sport) || rd_be16(rd, &dport) || rd_be16(rd, &len) ||

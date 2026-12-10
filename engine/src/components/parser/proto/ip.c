@@ -1,7 +1,6 @@
 #include "decode.h"
 
-parse_rc_mt proto_ipv4(rd_mt *rd, pkt_info_mt *info)
-{
+parse_rc_mt proto_ipv4(rd_mt *rd, pkt_info_mt *info) {
     uint8_t b0, ttl, proto;
     uint16_t total_len, frag;
     uint32_t hlen, wire_left;
@@ -39,14 +38,12 @@ parse_rc_mt proto_ipv4(rd_mt *rd, pkt_info_mt *info)
     return PRS_OK;
 }
 
-static int ip6_is_ext(uint8_t nh)
-{
+static int ip6_is_ext(uint8_t nh) {
     return nh == NH_HOPOPT || nh == NH_ROUTING || nh == NH_DSTOPTS ||
            nh == NH_AH || nh == NH_FRAGMENT;
 }
 
-static parse_rc_mt ip6_skip_ext(rd_mt *rd, uint8_t nh, uint8_t *next)
-{
+static parse_rc_mt ip6_skip_ext(rd_mt *rd, uint8_t nh, uint8_t *next) {
     uint8_t len;
     uint32_t size;
 
@@ -61,8 +58,7 @@ static parse_rc_mt ip6_skip_ext(rd_mt *rd, uint8_t nh, uint8_t *next)
     return PRS_OK;
 }
 
-static parse_rc_mt ip6_fragment(rd_mt *rd, pkt_info_mt *info, uint8_t *next)
-{
+static parse_rc_mt ip6_fragment(rd_mt *rd, pkt_info_mt *info, uint8_t *next) {
     uint16_t offm;
 
     if (rd_u8(rd, next) || rd_skip(rd, 1) || rd_be16(rd, &offm) ||
@@ -75,8 +71,7 @@ static parse_rc_mt ip6_fragment(rd_mt *rd, pkt_info_mt *info, uint8_t *next)
     return PRS_OK;
 }
 
-parse_rc_mt proto_ipv6(rd_mt *rd, pkt_info_mt *info)
-{
+parse_rc_mt proto_ipv6(rd_mt *rd, pkt_info_mt *info) {
     uint32_t vtcfl, wire_left;
     uint16_t payload_len;
     uint8_t nh, hop, next;
